@@ -2,37 +2,32 @@
 
 Abra duas contas do PokéIdle lado a lado na mesma janela. Cada lado guarda seu próprio login, avisa quando a conexão cai e pode recarregar o jogo sem interromper a outra conta.
 
-## Baixe o app
+## Baixe o IdlePanel
 
-Para testar ou compartilhar o app, use a [página da versão 0.4.0](https://github.com/Jadley/Idle-panel/releases/tag/v0.4.0). Para baixar diretamente, escolha seu sistema na tabela. Como o repositório é privado, entre no GitHub com uma conta que tenha acesso ao projeto.
+A versão 0.6.1 tem instaladores para Mac e Windows. Para acessar a release no repositório privado, entre no GitHub com uma conta convidada.
 
-| Seu computador | Download da versão 0.4.0 |
+| Seu computador | Instalador |
 | --- | --- |
-| Windows 10 ou 11, processador x64 (Intel ou AMD) | [Baixar para Windows](https://github.com/Jadley/Idle-panel/releases/download/v0.4.0/Idle-panel-v0.4.0-Windows-x64.zip) |
-| Mac com chip Apple Silicon (M1 ou posterior), macOS 14 ou mais recente | [Baixar para Mac](https://github.com/Jadley/Idle-panel/releases/download/v0.4.0/Idle-panel-v0.4.0-macOS-Apple-Silicon.zip) |
+| Mac com chip M1 ou posterior e macOS 14+ | [Baixar imagem de disco (.dmg)](https://github.com/Jadley/Idle-panel/releases/latest/download/IdlePanel-macOS-Apple-Silicon.dmg) |
+| Windows 10/11 x64 (Intel ou AMD) | [Baixar instalador (.exe)](https://github.com/Jadley/Idle-panel/releases/latest/download/IdlePanel-Windows-x64-Setup.exe) |
 
-A versão 0.4.0 foi publicada com o nome **Idle-panel**. Os pacotes novos usam **IdlePanel**.
+As notas da versão e o arquivo com as somas SHA-256 estão na [release do GitHub](https://github.com/Jadley/Idle-panel/releases/latest).
 
-## Abrir no Windows
+## Instalar e jogar
 
-1. Baixe o ZIP para Windows na tabela acima.
-2. No **Explorador de Arquivos**, clique com o botão direito no ZIP e escolha **Extrair tudo**. Mantenha os arquivos extraídos na mesma pasta.
-3. Abra a pasta extraída e dê dois cliques em **IdlePanel.exe** (**Idle-panel.exe** na versão 0.4.0).
-4. Se o app pedir o **Microsoft Edge WebView2 Runtime**, aceite abrir o instalador da Microsoft, conclua a instalação e abra o aplicativo novamente. O app também requer o .NET Framework 4.8 ou posterior.
-5. Entre com a primeira conta à esquerda e com a segunda à direita. Se o jogo mostrar a verificação do Cloudflare, conclua-a no painel em que apareceu.
+**Mac**
 
-**Validação no Windows**
+1. Feche o IdlePanel se ele estiver aberto. Abra o arquivo `.dmg` e arraste **IdlePanel** para **Aplicativos**.
+2. Abra o IdlePanel em **Aplicativos**. Entre com uma conta em cada lado.
+3. Permita notificações se quiser receber alertas fora da janela. O app usa assinatura local. [Orientação da Apple para a primeira abertura](https://support.apple.com/pt-br/102445)
 
-O pacote foi compilado e os testes da lógica de reconexão passaram. O login pelo Cloudflare e a interface ainda aguardam teste em um PC real. Depois de entrar, feche e reabra o app para conferir os dois logins. Com um Pokémon em campo, abra **/hunt** de cada lado. Por fim, clique em **↻** em uma conta e confira se a outra continua jogando.
+**Windows**
 
-## Abrir no Mac
+1. Feche a versão anterior e execute **IdlePanel-Windows-x64-Setup.exe**. O assistente instala o app para o seu usuário e cria o atalho no menu **Iniciar**.
+2. Abra **IdlePanel** e entre com uma conta em cada lado. O app usa .NET Framework 4.8 e WebView2. Se faltar o WebView2, o próprio painel oferece o download oficial da Microsoft.
+3. Para remover o app, use **Configurações → Aplicativos**. Os perfis ficam guardados para uma próxima instalação.
 
-1. Baixe o ZIP para Mac na tabela acima e dê dois cliques nele no **Finder**.
-2. Se estiver atualizando, encerre o app antigo com **⌘Q**. Arraste **IdlePanel.app** (**Idle-panel.app** na versão 0.4.0) para **Aplicativos** e abra o app. As sessões salvas serão reutilizadas.
-3. Na primeira utilização, entre com uma conta diferente em cada lado e conclua a verificação que o jogo apresentar.
-4. Quando o macOS pedir permissão para notificações, escolha **Permitir** se quiser receber alertas de queda fora da janela.
-
-O pacote para Mac usa assinatura local. Caso o macOS informe que não pôde verificar o desenvolvedor, confira o procedimento de primeira abertura da Apple. [Abrir apps com segurança no Mac](https://support.apple.com/pt-br/102445)
+O instalador de Windows ainda não tem assinatura de editor. A instalação e o login em um PC real aguardam validação.
 
 ## Usar as duas contas
 
@@ -79,19 +74,21 @@ Com as ferramentas de linha de comando do Xcode instaladas, rode na raiz do repo
 
 ```sh
 ./scripts/empacotar.sh
+python3 scripts/instalador.py mac
 ```
 
-Abra o ZIP gerado em `dist/` e siga os passos de abertura no Mac. Para testar o isolamento das sessões e a recuperação de quedas com dados fictícios, rode `python3 test/nativo/testar.py` em uma sessão gráfica do macOS.
+Abra o DMG gerado em `dist/` e siga os passos de abertura no Mac. Para testar o isolamento das sessões e a recuperação de quedas com dados fictícios, rode `python3 test/nativo/testar.py` em uma sessão gráfica do macOS.
 
 ### Windows
 
-Com Python 3 e o SDK do .NET 8 ou posterior instalados, rode no PowerShell, na raiz do repositório
+Com Python 3, o SDK do .NET 8 ou posterior e o NSIS 3 (`makensis` no PATH) instalados, rode no PowerShell, na raiz do repositório
 
 ```powershell
 py -3 scripts/empacotar-windows.py
+py -3 scripts/instalador.py windows
 ```
 
-O ZIP aparece em `dist/`. O mesmo script funciona no Mac com `python3`. Para executar os testes de recuperação e, em um Windows x64 com WebView2, o teste gráfico com perfis temporários, use
+O instalador aparece em `dist/`. Os mesmos scripts funcionam no Mac com `python3`. Para executar os testes de recuperação e, em um Windows x64 com WebView2, o teste gráfico com perfis temporários, use
 
 ```powershell
 dotnet run --project test/windows/recuperacao/Teste.csproj
@@ -99,3 +96,7 @@ dotnet run --project test/windows/webview/TesteWebView.csproj -- (Resolve-Path d
 ```
 
 </details>
+
+## Publicar uma versão
+
+Copie os dois instaladores validados de `dist/` para `downloads/vX.Y.Z/`, usando a versão dos manifests do Mac e do Windows. Na mesma pasta, escreva as mudanças em `NOTAS.md` e gere `SHA256SUMS.txt` com `shasum -a 256 *.dmg *.exe > SHA256SUMS.txt`. Ao enviar as notas para `main`, o GitHub Actions prepara um rascunho, baixa e compara os anexos e publica a release. Os nomes estáveis dos instaladores mantêm os links de download da versão mais recente.

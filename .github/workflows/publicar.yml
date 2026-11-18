@@ -1,0 +1,46 @@
+name: Publicar instaladores
+on:
+  push:
+    branches: [main]
+    paths: ['downloads/v*/NOTAS.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency:
+  group: publicar-idlepanel
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir e publicar a versão
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(python3 -c 'import plistlib; print(plistlib.load(open("nativo/Info.plist", "rb"))["CFBundleShortVersionString"])')"
+          cd "downloads/$tag"
+          mac=IdlePanel-macOS-Apple-Silicon.dmg
+          win=IdlePanel-Windows-x64-Setup.exe
+          sha256sum --check --strict SHA256SUMS.txt
+          assets=("$mac" "$win" SHA256SUMS.txt)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            draft=$(gh release view "$tag" --json isDraft --jq .isDraft)
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --title "IdlePanel ${tag#v} · Mac e Windows" --notes-file NOTAS.md
+            draft=true
+          fi
+          if [[ "$draft" == true ]]; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+          fi
+          check_dir=$(mktemp -d)
+          gh release download "$tag" --dir "$check_dir" --pattern "$mac" --pattern "$win" --pattern SHA256SUMS.txt
+          for asset in "${assets[@]}"; do cmp "$asset" "$check_dir/$asset"; done
+          if [[ "$draft" == true ]]; then
+            gh release edit "$tag" --draft=false --latest
+          fi
+          gh release view "$tag" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
