@@ -67,7 +67,7 @@ final class Sidebar: NSScrollView {
         mark.imageScaling = .scaleProportionallyUpOrDown
         mark.widthAnchor.constraint(equalToConstant: 36).isActive = true
         mark.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        let wordmark = NSTextField(labelWithString: "Idle-panel")
+        let wordmark = NSTextField(labelWithString: "IdlePanel")
         wordmark.font = .systemFont(ofSize: 21, weight: .bold)
         wordmark.textColor = Identity.ink
         let brand = NSStackView(views: [mark, wordmark])

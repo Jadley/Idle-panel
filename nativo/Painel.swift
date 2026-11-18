@@ -45,7 +45,7 @@ final class GamePanel: NSObject {
                           backing: .buffered, defer: false)
         super.init()
         library?.attach(accounts)
-        window.title = "Idle-panel"
+        window.title = "IdlePanel"
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: min(740, size.width), height: min(400, size.height))
         let content = PanelSurface()

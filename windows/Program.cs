@@ -17,7 +17,7 @@ internal static class Program
         using var singleInstance = new Mutex(true, @"Local\JadLabs.PainelPokeIdle", out bool first);
         if (!first)
         {
-            MessageBox.Show("O Idle-panel já está aberto nesta sessão do Windows.", "Idle-panel");
+            MessageBox.Show("O IdlePanel já está aberto nesta sessão do Windows.", "IdlePanel");
             return;
         }
         try
@@ -29,10 +29,10 @@ internal static class Program
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            if (MessageBox.Show("O Idle-panel precisa do Microsoft Edge WebView2 Runtime. Abrir o instalador oficial?",
-                "Idle-panel", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+            if (MessageBox.Show("O IdlePanel precisa do Microsoft Edge WebView2 Runtime. Abrir o instalador oficial?",
+                "IdlePanel", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                 Process.Start(new ProcessStartInfo("https://go.microsoft.com/fwlink/p/?LinkId=2124703") { UseShellExecute = true });
         }
-        catch (Exception error) { MessageBox.Show(error.Message, "Falha ao abrir o Idle-panel"); }
+        catch (Exception error) { MessageBox.Show(error.Message, "Falha ao abrir o IdlePanel"); }
     }
 }

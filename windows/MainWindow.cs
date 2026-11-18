@@ -19,7 +19,7 @@ internal sealed class MainWindow : Form
     private Appearance palette;
     private readonly Panel sidebar = new Panel { Width = 220, Dock = DockStyle.Left, AutoScroll = true, Padding = new Padding(8) };
     private readonly FlowLayoutPanel items = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.TopDown };
-    private readonly NotifyIcon notifier = new NotifyIcon { Icon = SystemIcons.Application, Text = "Idle-panel", Visible = true };
+    private readonly NotifyIcon notifier = new NotifyIcon { Icon = SystemIcons.Application, Text = "IdlePanel", Visible = true };
     private bool editing;
     private bool ready;
 
@@ -27,7 +27,7 @@ internal sealed class MainWindow : Form
     {
         this.store = store;
         catalog = new ExtensionCatalog(store);
-        Text = "Idle-panel";
+        Text = "IdlePanel";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         notifier.Icon = Icon;
         StartPosition = FormStartPosition.CenterScreen;
@@ -58,7 +58,7 @@ internal sealed class MainWindow : Form
         using (var image = Image.FromStream(resource)) symbol.Image = new Bitmap(image);
         symbol.Disposed += (_, __) => symbol.Image?.Dispose();
         brand.Controls.Add(symbol);
-        brand.Controls.Add(new Label { Text = "Idle-panel", Font = Appearance.Wordmark, AutoSize = true, Location = new Point(47, 16) });
+        brand.Controls.Add(new Label { Text = "IdlePanel", Font = Appearance.Wordmark, AutoSize = true, Location = new Point(47, 16) });
         sidebar.Controls.Add(items);
         sidebar.Controls.Add(brand);
         Controls.Add(grid);
@@ -123,7 +123,7 @@ internal sealed class MainWindow : Form
     private void Notify(string name, string message)
     {
         SystemSounds.Exclamation.Play();
-        notifier.ShowBalloonTip(5000, "Idle-panel · " + name, message, ToolTipIcon.Warning);
+        notifier.ShowBalloonTip(5000, "IdlePanel · " + name, message, ToolTipIcon.Warning);
     }
 
     private void SaveOrShowError()

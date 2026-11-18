@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PROJECT = ROOT / "windows/Idle-panel.csproj"
+PROJECT = ROOT / "windows/IdlePanel.csproj"
 HUNT_NAME = "Hunt-for-PokeIdle-1.0.20.zip"
 HUNT_SHA256 = "8425c5d25d0f2a31acb958be1719b8db53514fc9c69fb2a5ec81bd9a3ccf2150"
 HUNT_URL = ("https://clients2.google.com/service/update2/crx?response=redirect&"
@@ -42,7 +42,7 @@ def main():
     payload = hunt_payload(args.hunt_zip or (included if included.is_file() else None))
     args.destino.mkdir(parents=True, exist_ok=True)
     version = ET.parse(PROJECT).findtext("PropertyGroup/Version")
-    output = args.destino / f"Idle-panel-v{version}-Windows-x64.zip"
+    output = args.destino / f"IdlePanel-v{version}-Windows-x64.zip"
     with tempfile.TemporaryDirectory(dir=args.destino) as staging:
         staging = Path(staging)
         build = staging / "build"
@@ -50,7 +50,7 @@ def main():
         if args.sem_restaurar:
             command.append("--no-restore")
         subprocess.run(command, check=True)
-        files = ["Idle-panel.exe", "Idle-panel.exe.config", "Microsoft.Web.WebView2.Core.dll",
+        files = ["IdlePanel.exe", "IdlePanel.exe.config", "Microsoft.Web.WebView2.Core.dll",
                  "Microsoft.Web.WebView2.WinForms.dll", "runtimes/win-x64/native/WebView2Loader.dll", "Licencas/WebView2.txt"]
         archive = staging / output.name
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as package:

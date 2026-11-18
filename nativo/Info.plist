@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>pt_BR</string>
 	<key>CFBundleDisplayName</key>
-	<string>Idle-panel</string>
+	<string>IdlePanel</string>
 	<key>CFBundleExecutable</key>
-	<string>Idle-panel</string>
+	<string>IdlePanel</string>
 	<key>CFBundleIconFile</key>
 	<string>Painel</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.jadlabs.painelpokeidle.webkit</string>
 	<key>CFBundleName</key>
-	<string>Idle-panel</string>
+	<string>IdlePanel</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
