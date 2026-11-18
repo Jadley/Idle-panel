@@ -1,14 +1,5 @@
 import AppKit
-
-private final class SidebarContent: NSView {
-    override var isFlipped: Bool { true }
-    override func draw(_ dirtyRect: NSRect) {
-        Identity.rail.setFill()
-        dirtyRect.fill()
-        let wash = NSRect(x: 0, y: 0, width: bounds.width, height: min(310, bounds.height))
-        NSGradient(starting: Identity.wash, ending: Identity.rail)?.draw(in: wash, angle: 90)
-    }
-}
+import WebKit
 
 struct SessionSettings: Codable {
     var name: String
@@ -17,129 +8,101 @@ struct SessionSettings: Codable {
 }
 
 @MainActor
-final class Sidebar: NSScrollView {
-    private let stack = NSStackView()
+private final class SidebarMessages: NSObject, WKScriptMessageHandler {
+    weak var sidebar: Sidebar?
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, message.webView === sidebar,
+              let data = message.body as? [String: Any] else { return }
+        sidebar?.receive(data)
+    }
+}
+
+@MainActor
+final class Sidebar: WKWebView, WKNavigationDelegate {
     private let accounts: [AccountPane]
     private let extensions: PanelExtensions?
     private let defaults: UserDefaults
+    private var ready = false
+    var mode = DisplayMode.system { didSet { refresh() } }
 
     init(accounts: [AccountPane], extensions: PanelExtensions?, defaults: UserDefaults) {
         self.accounts = accounts
         self.extensions = extensions
         self.defaults = defaults
-        super.init(frame: .zero)
-        let body = SidebarContent()
-        documentView = body
-        drawsBackground = true
-        backgroundColor = Identity.rail
-        hasVerticalScroller = true
-        autohidesScrollers = true
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        body.translatesAutoresizingMaskIntoConstraints = false
-        body.addSubview(stack)
-        let fitViewport = body.heightAnchor.constraint(equalTo: contentView.heightAnchor)
-        fitViewport.priority = .defaultLow
-        NSLayoutConstraint.activate([
-            fitViewport,
-            body.widthAnchor.constraint(equalTo: contentView.widthAnchor),
-            body.topAnchor.constraint(equalTo: contentView.topAnchor),
-            body.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            stack.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 12),
-            stack.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -12),
-            stack.topAnchor.constraint(equalTo: body.topAnchor, constant: 12),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: body.bottomAnchor, constant: -16)
-        ])
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let messages = SidebarMessages()
+        configuration.userContentController.add(messages, name: "idlePanel")
+        super.init(frame: .zero, configuration: configuration)
+        messages.sidebar = self
+        navigationDelegate = self
+        underPageBackgroundColor = Identity.rail
         extensions?.changed = { [weak self] in self?.refresh() }
-        refresh()
+        loadSidebar()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    private func heading(_ text: String) {
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 11, weight: .bold)
-        label.textColor = Identity.heading
-        stack.addArrangedSubview(label)
+    private func loadSidebar() {
+        ready = false
+        guard let url = Bundle.main.url(forResource: "sidebar", withExtension: "html"),
+              let html = try? String(contentsOf: url, encoding: .utf8) else { return }
+        loadHTMLString(html, baseURL: nil)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadSidebar() }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(action.targetFrame?.isMainFrame == true && action.request.url?.absoluteString == "about:blank" ? .allow : .cancel)
     }
 
     func refresh() {
-        for view in stack.arrangedSubviews { stack.removeArrangedSubview(view); view.removeFromSuperview() }
-        let mark = FoldMark()
-        mark.widthAnchor.constraint(equalToConstant: 24).isActive = true
-        mark.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        let wordmark = NSTextField(labelWithString: "IdlePanel")
-        wordmark.font = .systemFont(ofSize: 17, weight: .semibold)
-        wordmark.textColor = Identity.ink
-        let brand = NSStackView(views: [mark, wordmark])
-        brand.spacing = 7
-        brand.edgeInsets = .init(top: 4, left: 2, bottom: 4, right: 0)
-        stack.addArrangedSubview(brand)
-        stack.setCustomSpacing(18, after: brand)
-        heading("Sessões")
-        for (index, account) in accounts.enumerated() {
-            let button = SessionButton(name: account.settings.name, number: index + 1,
-                                       target: self, action: #selector(configure(_:)))
-            button.tag = index
-            button.toolTip = "Configurar " + account.settings.name
-            addWide(button)
+        guard ready else { return }
+        let addons: [[String: Any]] = (extensions?.items ?? []).map { item in
+            let error = extensions?.failures[item.id]
+            return ["id": item.id.uuidString, "name": item.name, "enabled": item.enabled,
+                    "disabled": extensions?.busy == true, "error": error != nil,
+                    "hint": error ?? (item.enabled ? "Ativa nas duas sessões" : "Desativada")]
         }
-
-        let line = NSBox()
-        line.boxType = .separator
-        addWide(line)
-        stack.setCustomSpacing(14, after: line)
-        heading("Extensões")
-        guard let extensions else {
-            addNote("Disponíveis a partir do macOS 15.4.")
-            return
-        }
-        for (i, item) in extensions.items.enumerated() {
-            let button = NSButton(title: item.name, target: self, action: #selector(extensionMenu(_:)))
-            button.tag = i
-            let failed = extensions.failures[item.id]
-            let symbol = failed != nil ? "exclamationmark.triangle" : (item.enabled ? "checkmark.circle.fill" : "circle")
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            button.imagePosition = .imageLeading
-            button.contentTintColor = failed != nil ? .systemOrange : (item.enabled ? .controlAccentColor : .secondaryLabelColor)
-            button.alignment = .left
-            button.bezelStyle = .accessoryBarAction
-            button.isEnabled = !extensions.busy
-            button.toolTip = failed ?? (item.enabled ? "Ativa nas duas sessões" : "Desativada")
-            addWide(button)
-        }
-        let add = NSButton(title: "Adicionar extensão…", target: self, action: #selector(addExtension))
-        add.isEnabled = !extensions.busy
-        add.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
-        add.imagePosition = .imageLeading
-        add.bezelStyle = .rounded
-        addWide(add)
-        if !extensions.items.isEmpty { addNote("Alterações entram em vigor nas páginas ao recarregar cada sessão.") }
+        let note: String
+        if extensions == nil { note = "Disponíveis a partir do macOS 15.4." }
+        else if !addons.isEmpty { note = "Recarregue cada sessão para aplicar alterações." }
+        else { note = "" }
+        let state: [String: Any] = [
+            "theme": mode.rawValue, "accounts": accounts.map { ["name": $0.settings.name, "reload": $0.settings.reload] as [String: Any] },
+            "addons": addons, "available": extensions != nil, "canAdd": extensions?.busy == false, "note": note, "errors": false
+        ]
+        callAsyncJavaScript("render(state)", arguments: ["state": state], in: nil, in: .page) { _ in }
     }
 
-    private func addWide(_ view: NSView) {
-        stack.addArrangedSubview(view)
-        view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-    }
-    private func addNote(_ text: String) {
-        let label = NSTextField(wrappingLabelWithString: text)
-        label.font = .systemFont(ofSize: 11)
-        label.textColor = Identity.muted
-        addWide(label)
+    fileprivate func receive(_ data: [String: Any]) {
+        let id = data["id"] as? String ?? ""
+        switch data["action"] as? String {
+        case "ready": ready = true; refresh()
+        case "session":
+            if let index = Int(id), accounts.indices.contains(index) { configure(index) }
+        case "import":
+            if let window, let extensions, !extensions.busy { extensions.choose(in: window) }
+        case "extension":
+            guard let extensions, !extensions.busy, let uuid = UUID(uuidString: id),
+                  let item = extensions.items.first(where: { $0.id == uuid }) else { return }
+            let y = min(max(0, data["y"] as? Double ?? 0), bounds.height)
+            extensionMenu(item, y: y)
+        default: break
+        }
     }
 
-    @objc private func configure(_ sender: NSButton) {
+    private func configure(_ index: Int) {
         guard let window else { return }
-        let pane = accounts[sender.tag]
+        let pane = accounts[index]
         let alert = NSAlert()
         alert.messageText = "Configurar sessão"
         alert.addButton(withTitle: "Salvar")
         alert.addButton(withTitle: "Cancelar")
         let field = NSTextField(string: pane.settings.name)
-        field.placeholderString = "Conta \(sender.tag + 1)"
+        field.placeholderString = "Conta \(index + 1)"
         let sound = NSButton(checkboxWithTitle: "Alertas de queda", target: nil, action: nil)
         let reload = NSButton(checkboxWithTitle: "Recarregar após uma queda", target: nil, action: nil)
         sound.state = pane.settings.alerts ? .on : .off
@@ -152,7 +115,6 @@ final class Sidebar: NSScrollView {
         field.widthAnchor.constraint(equalToConstant: 280).isActive = true
         alert.accessoryView = controls
         alert.window.initialFirstResponder = field
-        let index = sender.tag
         alert.beginSheetModal(for: window) { result in
             guard result == .alertFirstButtonReturn else { return }
             let name = String(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
@@ -167,12 +129,8 @@ final class Sidebar: NSScrollView {
         defaults.set(try? JSONEncoder().encode(config), forKey: "sessao.\(index)")
         refresh()
     }
-    @objc private func addExtension() {
-        if let window { extensions?.choose(in: window) }
-    }
-    @objc private func extensionMenu(_ sender: NSButton) {
-        guard let extensions, extensions.items.indices.contains(sender.tag) else { return }
-        let item = extensions.items[sender.tag]
+    private func extensionMenu(_ item: InstalledExtension, y: CGFloat) {
+        guard let extensions else { return }
         let menu = NSMenu()
         func entry(_ title: String, _ action: Selector, _ side: Int = 0) {
             let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
@@ -190,7 +148,7 @@ final class Sidebar: NSScrollView {
         entry(item.enabled ? "Desativar nas duas sessões" : "Ativar nas duas sessões",
               item.enabled ? #selector(disable(_:)) : #selector(enable(_:)))
         entry("Remover do painel", #selector(removeItem(_:)))
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
+        menu.popUp(positioning: nil, at: NSPoint(x: 12, y: isFlipped ? y : bounds.height - y), in: self)
     }
     private func id(_ item: NSMenuItem) -> UUID? { (item.representedObject as? String).flatMap(UUID.init(uuidString:)) }
     @objc private func openAction(_ item: NSMenuItem) {

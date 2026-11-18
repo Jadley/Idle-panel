@@ -22,23 +22,21 @@ enum Identity {
                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
         }
     }
-    static let rail = color(0xF5F6F1, 0x202026)
-    static let surface = color(0xFEFEFB, 0x2B2B32)
-    static let border = color(0xCDD3C6, 0x514B5F)
-    static let ink = color(0x211E30, 0xF3F0FA)
+    static let rail = color(0xF6F7F3, 0x202026)
+    static let surface = color(0xFFFFFF, 0x2A2931)
+    static let border = color(0xD8DFD3, 0x48444F)
+    static let ink = color(0x20251F, 0xF5F2FB)
     static let muted = color(0x545D51, 0xC4BDCF)
-    static let wash = color(0xEAF0DB, 0x373140)
+    static let wash = color(0xE8EFDA, 0x373042)
     static let edge = color(0xA8BD83, 0x8976A6)
-    static let heading = color(0x536743, 0xCCBBE9)
-    static let hover = color(0xE6EFCE, 0x40364F)
-    static let violet = color(0x554293, 0xB7A6FF)
-    static let leaf = color(0x476110, 0xD2F36B)
+    static let violet = color(0x5C438F, 0xCEBCFD)
+    static let leaf = color(0x43601F, 0xD2ED99)
 
     static func badge(_ number: Int) -> NSImage {
         let size = NSSize(width: 31, height: 25)
         return NSImage(size: size, flipped: false) { rect in
             let violetSide = number == 1
-            (violetSide ? color(0xE8E2FA, 0x403451) : color(0xE6EDCE, 0x35402C)).setFill()
+            (violetSide ? color(0xF0EAFA, 0x41364F) : color(0xEAF1D9, 0x343E30)).setFill()
             NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6).fill()
             let text = String(format: "%02d", number) as NSString
             let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold),
@@ -64,81 +62,13 @@ final class HeaderSurface: NSView {
     }
 }
 
-final class FoldMark: NSView {
-    override var isFlipped: Bool { true }
+final class ConnectionBadge: NSStackView {
+    var tone: NSColor = Identity.muted { didSet { needsDisplay = true } }
     override func draw(_ dirtyRect: NSRect) {
-        // Duas faces em 24 pontos. O espaço central desenha a dobra.
-        Identity.ink.set()
-        let left = NSBezierPath()
-        left.move(to: .init(x: 2.5, y: 5))
-        left.line(to: .init(x: 10.5, y: 7.5))
-        left.line(to: .init(x: 10.5, y: 20))
-        left.line(to: .init(x: 2.5, y: 17.5))
-        left.close()
-        left.lineWidth = 1.6
-        left.lineJoinStyle = .round
-        left.stroke()
-        let right = NSBezierPath()
-        right.move(to: .init(x: 13, y: 7))
-        right.line(to: .init(x: 22, y: 4))
-        right.line(to: .init(x: 22, y: 17.5))
-        right.line(to: .init(x: 13, y: 20.5))
-        right.close()
-        right.fill()
-    }
-}
-
-final class SessionButton: NSButton {
-    private let number: Int
-    private var hoverArea: NSTrackingArea?
-    private var hovered = false { didSet { needsDisplay = true } }
-
-    init(name: String, number: Int, target: AnyObject, action: Selector) {
-        self.number = number
-        super.init(frame: .zero)
-        title = name
-        self.target = target
-        self.action = action
-        isBordered = false
-        setButtonType(.momentaryPushIn)
-        setAccessibilityLabel("Configurar " + name)
-        heightAnchor.constraint(equalToConstant: 44).isActive = true
-    }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                                  owner: self, userInfo: nil)
-        addTrackingArea(area)
-        hoverArea = area
-    }
-    override func mouseEntered(with event: NSEvent) { hovered = true }
-    override func mouseExited(with event: NSEvent) { hovered = false }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds.insetBy(dx: 1, dy: 2)
-        let box = NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9)
-        // A borda inferior dá relevo aos cartões e desaparece durante o clique.
-        if !isHighlighted {
-            Identity.border.withAlphaComponent(0.50).setFill()
-            let offset = rect.offsetBy(dx: 0, dy: isFlipped ? 1.5 : -1.5)
-            NSBezierPath(roundedRect: offset, xRadius: 9, yRadius: 9).fill()
-        }
-        let end = isHighlighted ? Identity.border : (hovered ? Identity.hover : Identity.surface)
-        NSGradient(starting: hovered ? Identity.wash : Identity.surface, ending: end)?.draw(in: box, angle: 0)
-        (hovered || isHighlighted ? Identity.edge : Identity.border).setStroke()
-        box.stroke()
-        Identity.badge(number).draw(in: NSRect(x: 8, y: (bounds.height - 25)/2, width: 31, height: 25),
-                                    from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingTail
-        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13, weight: .semibold),
-                                                    .foregroundColor: Identity.ink, .paragraphStyle: style]
-        let text = title as NSString
-        let h = ceil(text.size(withAttributes: attrs).height)
-        text.draw(in: NSRect(x: 47, y: (bounds.height - h)/2, width: max(1,bounds.width - 70), height: h), withAttributes: attrs)
-        ("›" as NSString).draw(in: NSRect(x: bounds.maxX-19, y: (bounds.height-20)/2, width: 12, height: 20),
-                               withAttributes: [.foregroundColor: Identity.muted, .font: NSFont.systemFont(ofSize: 16)])
+        let pill = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 11, yRadius: 11)
+        tone.withAlphaComponent(0.10).setFill()
+        pill.fill()
+        tone.withAlphaComponent(0.30).setStroke()
+        pill.stroke()
     }
 }

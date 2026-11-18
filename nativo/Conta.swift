@@ -19,10 +19,10 @@ enum GameStatus: String {
 
     var color: NSColor {
         switch self {
-        case .connected: .systemGreen
-        case .offline, .disconnected, .loadError: .systemRed
-        case .attention, .login: .systemOrange
-        default: .secondaryLabelColor
+        case .connected: Identity.color(0x286242, 0xA5DDB5)
+        case .offline, .disconnected, .loadError: Identity.color(0x913147, 0xFFA8B9)
+        case .attention, .login: Identity.color(0x77521D, 0xEBC887)
+        default: Identity.muted
         }
     }
 }
@@ -41,6 +41,7 @@ final class AccountPane: NSView, WKNavigationDelegate {
     private(set) var status = GameStatus.loading
     private let statusLabel = NSTextField(labelWithString: "")
     private let indicator = NSImageView()
+    private let connection = ConnectionBadge()
     private let url: URL
     private let script: String
     private let retryDelays: [TimeInterval]
@@ -75,14 +76,20 @@ final class AccountPane: NSView, WKNavigationDelegate {
         let icon = NSImageView(image: Identity.badge(number))
         indicator.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
         indicator.symbolConfiguration = .init(pointSize: 7, weight: .regular)
-        statusLabel.font = .systemFont(ofSize: 12)
+        connection.spacing = 5
+        connection.edgeInsets = .init(top: 0, left: 8, bottom: 0, right: 8)
+        connection.addArrangedSubview(indicator)
+        connection.addArrangedSubview(statusLabel)
+        connection.heightAnchor.constraint(equalToConstant: 23).isActive = true
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.font = .systemFont(ofSize: 11, weight: .medium)
         statusLabel.textColor = Identity.muted
         let reloadButton = NSButton(image: NSImage(systemSymbolName: "arrow.clockwise",
                                                    accessibilityDescription: "Recarregar a conta \(number)")!,
                                     target: self, action: #selector(manualReload))
         reloadButton.bezelStyle = .accessoryBarAction
         reloadButton.toolTip = "Recarregar a conta \(number)"
-        let header = NSStackView(views: [icon, title, NSView(), indicator, statusLabel, reloadButton])
+        let header = NSStackView(views: [icon, title, NSView(), connection, reloadButton])
         let background = HeaderSurface()
         background.translatesAutoresizingMaskIntoConstraints = false
         addSubview(background)
@@ -253,8 +260,11 @@ final class AccountPane: NSView, WKNavigationDelegate {
     }
 
     private func render() {
-        indicator.contentTintColor = status.color
+        connection.tone = status.color
+        statusLabel.textColor = connection.tone
+        indicator.contentTintColor = connection.tone
         let seconds = retryAt.map { max(0, Int(ceil($0.timeIntervalSinceNow))) }
         statusLabel.stringValue = status.label + (seconds.map { " · recarga em \($0)s" } ?? "")
+        connection.toolTip = statusLabel.stringValue
     }
 }

@@ -11,21 +11,19 @@ internal sealed class Appearance
 {
     public readonly bool Dark;
     public readonly bool HighContrast = SystemInformation.HighContrast;
-    public Color Rail => Choose(0xF5F6F1, 0x202026, SystemColors.Control);
-    public Color Surface => Choose(0xFEFEFB, 0x2B2B32, SystemColors.Window);
-    public Color Border => Choose(0xCDD3C6, 0x514B5F, SystemColors.WindowFrame);
-    public Color Ink => Choose(0x211E30, 0xF3F0FA, SystemColors.WindowText);
+    public Color Rail => Choose(0xF6F7F3, 0x202026, SystemColors.Control);
+    public Color Surface => Choose(0xFFFFFF, 0x2A2931, SystemColors.Window);
+    public Color Border => Choose(0xD8DFD3, 0x48444F, SystemColors.WindowFrame);
+    public Color Ink => Choose(0x20251F, 0xF5F2FB, SystemColors.WindowText);
     public Color Muted => Choose(0x545D51, 0xC4BDCF, SystemColors.WindowText);
-    public Color Wash => Choose(0xEAF0DB, 0x373140, SystemColors.Control);
+    public Color Wash => Choose(0xE8EFDA, 0x373042, SystemColors.Control);
     public Color Edge => Choose(0xA8BD83, 0x8976A6, SystemColors.WindowFrame);
-    public Color HeadingInk => Choose(0x536743, 0xCCBBE9, SystemColors.WindowText);
     public Color Hover => Choose(0xE6EFCE, 0x40364F, SystemColors.Highlight);
     public Color Green => Choose(0x326440, 0x9CD4AC, SystemColors.WindowText);
     public Color Red => Choose(0xA4323D, 0xFFA0A5, SystemColors.WindowText);
     public Color Warning => Choose(0x835500, 0xEDC772, SystemColors.WindowText);
-    public Color Accent(int n) => n == 0 ? Choose(0x554293, 0xB7A6FF, SystemColors.WindowText) : Choose(0x476110, 0xD2F36B, SystemColors.WindowText);
-    public Color Tint(int n) => n == 0 ? Choose(0xE8E2FA, 0x403451, SystemColors.Window) : Choose(0xE6EDCE, 0x35402C, SystemColors.Window);
-    public static readonly Font Wordmark = new Font("Segoe UI", 12, FontStyle.Bold);
+    public Color Accent(int n) => n == 0 ? Choose(0x5C438F, 0xCEBCFD, SystemColors.WindowText) : Choose(0x43601F, 0xD2ED99, SystemColors.WindowText);
+    public Color Tint(int n) => n == 0 ? Choose(0xF0EAFA, 0x41364F, SystemColors.Window) : Choose(0xEAF1D9, 0x343E30, SystemColors.Window);
     public static readonly Font Symbols = new Font("Segoe MDL2 Assets", 12);
     public static readonly Font Heading = new Font("Segoe UI", 9, FontStyle.Bold);
     public static readonly Font Digits = new Font("Consolas", 10, FontStyle.Bold);

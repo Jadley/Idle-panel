@@ -39,6 +39,7 @@ with tempfile.TemporaryDirectory() as folder:
     binary.parent.mkdir(parents=True)
     assets.mkdir()
     shutil.copy(source / "EstadoDoJogo.js", assets)
+    shutil.copy(source.parent / "interface/sidebar.html", assets)
     plist = plistlib.loads((source / "Info.plist").read_bytes())
     plist.update(CFBundleIdentifier="com.jadlabs.painelpokeidle.fixture", CFBundleExecutable="Teste",
                  CFBundleName="Teste local do Painel", NSAppTransportSecurity={"NSAllowsLocalNetworking": True})

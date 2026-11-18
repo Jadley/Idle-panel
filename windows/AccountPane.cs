@@ -20,7 +20,7 @@ internal sealed class AccountPane : UserControl
     private readonly Button reload = new Button { Text = "↻", Width = 32, Height = 27, Anchor = AnchorStyles.Right, AccessibleName = "Recarregar esta conta" };
     private Appearance palette;
     private string lastState = "loading";
-    private readonly Label status = new Label { AutoEllipsis = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly StatusBadge status = new StatusBadge { Dock = DockStyle.Fill };
     private readonly Label name = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly Timer timer = new Timer { Interval = 2000 };
     private readonly LocalStore store;

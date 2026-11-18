@@ -12,7 +12,7 @@ archive="IdlePanel-v$version-macOS-Apple-Silicon.zip"
 cache="${SWIFT_MODULECACHE_PATH:-$staging/cache}"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$destination" "$cache"
 cp "$source_dir/Info.plist" "$bundle/Contents/"
-cp "$source_dir/EstadoDoJogo.js" "$bundle/Contents/Resources/"
+cp "$root/interface/sidebar.html" "$source_dir/EstadoDoJogo.js" "$bundle/Contents/Resources/"
 xcrun swiftc -O -module-cache-path "$cache" -target arm64-apple-macos14.0 \
   "$source_dir"/*.swift \
   -o "$bundle/Contents/MacOS/IdlePanel"

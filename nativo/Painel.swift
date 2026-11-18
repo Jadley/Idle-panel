@@ -110,6 +110,7 @@ final class GamePanel: NSObject {
 
     func setAppearance(_ mode: DisplayMode) {
         displayMode = mode
+        sidebar.mode = mode
         defaults.set(mode.rawValue, forKey: "aparencia")
         NSApp.appearance = mode.appearance
         modePicker.selectItem(withTitle: mode.label)

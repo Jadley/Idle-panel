@@ -52,6 +52,14 @@ final class TestApp: NSObject, NSApplicationDelegate {
         throw TestFailure("O script da extensão não rodou nesta conta")
     }
 
+    func sidebarShows(_ panel: GamePanel, _ condition: String) async throws {
+        for _ in 0..<80 {
+            if (try? await panel.sidebar.evaluateJavaScript(condition)) as? Bool == true { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        throw TestFailure("Barra lateral: " + condition)
+    }
+
     func run() async throws {
         let args = CommandLine.arguments
         let ids = [UUID(uuidString: args[3])!, UUID(uuidString: args[4])!]
@@ -94,6 +102,11 @@ final class TestApp: NSObject, NSApplicationDelegate {
                 try expect(a != b, "A extensão compartilhou o armazenamento entre contas")
                 try JSONEncoder().encode([a, b]).write(to: temp.appendingPathComponent("marcas.json"))
             }
+            try await sidebarShows(game, "document.querySelectorAll('.session').length === 2")
+            _ = try await game.sidebar.evaluateJavaScript("document.querySelector('.session').click()")
+            for _ in 0..<50 where game.window.attachedSheet == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+            guard let sheet = game.window.attachedSheet else { throw TestFailure("O cartão não abriu as configurações") }
+            game.window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
             _ = try await js(left, "enter('esquerda')")
             try expect(try await js(right, "identity()") == "|", "A segunda conta herdou a primeira sessão")
             _ = try await js(right, "enter('direita')")
@@ -102,6 +115,7 @@ final class TestApp: NSObject, NSApplicationDelegate {
             try expect(try await js(left, "identity()") == "esquerda|conta=esquerda", "Sessão esquerda incorreta")
             game.sidebar.save(SessionSettings(name: "Principal"), for: 0)
             game.sidebar.save(SessionSettings(name: "Reserva", alerts: false, reload: false), for: 1)
+            try await sidebarShows(game, "document.querySelectorAll('.name')[1].textContent === 'Reserva' && document.querySelectorAll('.sub')[1].textContent === 'Recarga manual'")
             let leftLoads = try await js(left, "sessionStorage.loads")
             let rightLoads = try await js(right, "sessionStorage.loads")
             guard let picker = game.window.titlebarAccessoryViewControllers.compactMap({ $0.view as? NSPopUpButton }).first,
@@ -110,6 +124,7 @@ final class TestApp: NSObject, NSApplicationDelegate {
             for mode in [DisplayMode.light, .system, .dark] {
                 picker.selectItem(withTitle: mode.label)
                 picker.sendAction(action, to: picker.target)
+                if mode != .system { try await sidebarShows(game, "document.documentElement.dataset.theme === '\(mode.rawValue)'") }
                 try expect(picker.selectedItem?.image != nil && picker.imagePosition == .imageOnly, "Ícone do seletor")
                 try expect(game.displayMode == mode && NSApp.appearance?.name == mode.appearance?.name, "Tema aplicado")
             }

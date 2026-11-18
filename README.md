@@ -42,11 +42,13 @@ O pacote para Mac usa assinatura local. Caso o macOS informe que não pôde veri
 
 ## Escolher a aparência (a partir da versão 0.5.0)
 
-No canto superior direito, clique no ícone de aparência. Na versão 0.5.2, o monitor indica **Sistema**, o sol indica **Claro** e a lua indica **Escuro**. **Sistema** acompanha o tema do computador. **Claro** e **Escuro** mantêm o painel na aparência escolhida. A troca é imediata, mantém as duas sessões abertas e fica salva para a próxima vez. O PokéIdle controla as cores da página do jogo.
+No canto superior direito, clique no ícone de aparência. O monitor indica **Sistema**, o sol indica **Claro** e a lua indica **Escuro**. **Sistema** acompanha o tema do computador. **Claro** e **Escuro** mantêm o painel na aparência escolhida. A troca é imediata, mantém as duas sessões abertas e fica salva para a próxima vez. O PokéIdle controla as cores da página do jogo.
 
 Na barra lateral e nos cabeçalhos, **01** em violeta identifica a conta da esquerda e **02** em verde-lima identifica a da direita. Os números acompanham as contas mesmo depois de você renomeá-las.
 
-A versão 0.5.1 traz o ícone **Dobra**, que representa as duas telas lado a lado. O tema claro combina marfim e reflexos de verde-lima. O escuro combina grafite e reflexos de violeta.
+O ícone **Dobra** representa as duas telas lado a lado. O tema claro combina marfim e reflexos de verde-lima. O escuro combina grafite e reflexos de violeta.
+
+Na versão 0.6.0, cada cartão indica se a recarga é automática ou manual. Clique nele para ajustar a sessão. A etiqueta junto ao nome de cada conta mostra o estado atual da conexão.
 
 ![Ícone Dobra e barra lateral nos temas claro e escuro do IdlePanel](marca/aparencia.png)
 

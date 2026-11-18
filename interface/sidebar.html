@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Sessões e extensões</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg:#f6f7f3; --surface:#ffffff; --ink:#20251f; --muted:#556052; --line:#d8dfd3;
+  --wash:#e8efda; --dot:#acb8a1; --focus:#647b46; --violet:#5c438f; --violet-bg:#f0eafa;
+  --leaf:#43601f; --leaf-bg:#eaf1d9; --red:#9e3641; --shadow:0 2px 4px #26361c08;
+  --radius:12px; --gap:8px;
+}
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --bg:#202026; --surface:#2a2931; --ink:#f5f2fb; --muted:#c1bbc9; --line:#48444f;
+  --wash:#373042; --dot:#726481; --focus:#b7a6de; --violet:#cebcfd; --violet-bg:#41364f;
+  --leaf:#d2ed99; --leaf-bg:#343e30; --red:#ffa1ae; --shadow:0 2px 4px #11101632;
+}
+* { box-sizing:border-box }
+body { margin:0; min-height:100vh; color:var(--ink); background:var(--bg);
+  font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; overflow-wrap:anywhere }
+body::before { content:""; position:fixed; inset:0; pointer-events:none; z-index:-1;
+  background:radial-gradient(ellipse 120% 35% at 95% 0,var(--wash),transparent 83%),
+    radial-gradient(ellipse 120% 28% at 0 100%,var(--wash),transparent 84%) }
+body::after { content:""; position:fixed; pointer-events:none; bottom:0; left:0; right:0; height:25vh; z-index:-1;
+  background-image:radial-gradient(circle,var(--dot) .8px,transparent 1px); background-size:10px 10px;
+  -webkit-mask-image:linear-gradient(transparent,#0009); mask-image:linear-gradient(transparent,#0009) }
+main { padding:0 13px 20px }
+header { padding:19px 2px 17px; display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--line); font-size:19px; font-weight:680; letter-spacing:-.7px }
+.fold { width:23px; height:20px; position:relative; display:inline-block }
+.fold::before,.fold::after { content:""; position:absolute; top:4px; width:9px; height:13px }
+.fold::before { left:1px; box-sizing:border-box; border:1.6px solid currentColor; transform:skewY(17deg) }
+.fold::after { left:13px; background:currentColor; transform:skewY(-17deg) }
+section { margin-top:22px }
+h2 { margin:0 1px 10px; color:var(--muted); font:650 10px/1.4 ui-monospace,Consolas,monospace; text-transform:uppercase; letter-spacing:1.25px }
+button { font:inherit; color:inherit; cursor:pointer; text-align:left }
+button:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+button:disabled { cursor:default; opacity:.62 }
+.rows { display:grid; gap:var(--gap) }
+.session { --accent:var(--violet); --tint:var(--violet-bg); position:relative; isolation:isolate; overflow:hidden;
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow);
+  min-height:61px; padding:10px; display:grid; grid-template-columns:31px minmax(0,1fr) 12px; align-items:center; gap:9px }
+.session[data-side="1"] { --accent:var(--leaf); --tint:var(--leaf-bg) }
+.session::before { content:""; position:absolute; inset:0; pointer-events:none; z-index:-1; opacity:0;
+  background:radial-gradient(88px circle at var(--x,50%) var(--y,50%),var(--tint),transparent);
+  transition:opacity .16s ease }
+.session:hover::before,.session:focus-visible::before { opacity:1 }
+.session:hover,.session:focus-visible { border-color:var(--accent) }
+.session:active { background:var(--tint) }
+.number { display:grid; place-items:center; height:32px; border-radius:8px; color:var(--accent); background:var(--tint); font:650 12px ui-monospace,Consolas,monospace }
+.name,.sub,.addon-name { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.name { font-size:13px; font-weight:650; letter-spacing:-.2px }
+.sub { color:var(--muted); font-size:10.5px; margin-top:2px }
+.chevron { width:6px; height:6px; border:solid var(--muted); border-width:1.4px 1.4px 0 0; transform:rotate(45deg) }
+.addon,.import,.retry { width:100%; background:var(--surface); border:1px solid var(--line); border-radius:8px; min-height:34px; padding:7px 9px; display:flex; gap:8px; align-items:center; font-size:12px; font-weight:550 }
+.addon:hover,.import:hover,.retry:hover { background:var(--wash); border-color:var(--focus) }
+.import { background:transparent; border-style:dashed }
+.import::before { content:"+"; font:18px/14px -apple-system,sans-serif }
+.led { width:7px; height:7px; flex:none; border-radius:50%; border:1px solid var(--muted) }
+.led.on { background:var(--leaf); border-color:var(--leaf) }
+.led.error { background:var(--red); border-color:var(--red) }
+.note { margin:9px 2px 0; color:var(--muted); font-size:11px }
+[hidden] { display:none !important }
+@media (prefers-reduced-motion:reduce) { .session::before { transition:none; background:var(--tint) } }
+@media (forced-colors:active) { body::after,.session::before { display:none } .number,.led { border:1px solid ButtonText } }
+</style>
+</head>
+<body><main>
+<header><span class="fold" aria-hidden="true"></span>IdlePanel</header>
+<section aria-labelledby="session-title"><h2 id="session-title">Sessões</h2><div class="rows" id="sessions"></div></section>
+<section aria-labelledby="extension-title"><h2 id="extension-title">Extensões</h2><div class="rows" id="extensions"></div><p class="note" id="note" hidden></p></section>
+</main>
+<script>
+"use strict";
+const sessions = document.getElementById("sessions"), extensions = document.getElementById("extensions");
+const note = document.getElementById("note"), system = matchMedia("(prefers-color-scheme: dark)");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+let theme = "system", previous = "";
+function appearance() {
+  document.documentElement.dataset.theme = theme === "system" ? (system.matches ? "dark" : "light") : theme;
+}
+system.addEventListener("change", appearance);
+appearance();
+function send(data) {
+  if (window.webkit?.messageHandlers?.idlePanel) window.webkit.messageHandlers.idlePanel.postMessage(data);
+  else if (window.chrome?.webview) window.chrome.webview.postMessage(data);
+}
+function span(cls, text) {
+  const el = document.createElement("span"); el.className = cls; el.textContent = text; return el;
+}
+function button(cls, action, id = "") {
+  const b = document.createElement("button"); b.type = "button"; b.className = cls;
+  b.dataset.action = action; b.dataset.id = id; return b;
+}
+function render(state) {
+  theme = state.theme; appearance();
+  const key = JSON.stringify([state.accounts, state.addons, state.canAdd, state.available, state.note, state.errors]);
+  if (previous === key) return;
+  previous = key;
+  const focus = document.activeElement.dataset;
+  sessions.replaceChildren(...state.accounts.map((a,i) => {
+    const b = button("session","session",String(i)); b.dataset.side = String(i);
+    b.setAttribute("aria-label", "Configurar " + a.name); b.title = "Configurar " + a.name;
+    const copy = span("copy",""); copy.append(span("name",a.name), span("sub",a.reload ? "Recarga automática" : "Recarga manual"));
+    b.append(span("number",String(i+1).padStart(2,"0")),copy,span("chevron","")); return b;
+  }));
+  extensions.replaceChildren(...state.addons.map(a => {
+    const b = button("addon","extension",a.id); b.disabled = a.disabled; b.title = a.hint;
+    b.setAttribute("aria-label",a.name + " · " + a.hint);
+    b.append(span("led " + (a.error ? "error" : a.enabled ? "on" : ""),""),
+             span("addon-name",a.name)); return b;
+  }));
+  if (state.available) { const add = button("import","import"); add.textContent = "Adicionar extensão"; add.disabled = !state.canAdd; extensions.append(add); }
+  if (state.errors) { const b = button("retry","retry"); b.textContent = "Ver falha de extensão…"; extensions.append(b); }
+  note.hidden = !state.note; note.textContent = state.note;
+  if (focus.action) [...document.querySelectorAll("button")].find(b => b.dataset.action === focus.action && b.dataset.id === focus.id)?.focus({preventScroll:true});
+}
+sessions.addEventListener("pointermove", e => {
+  const b = e.target.closest(".session"); if (!b || reduced.matches) return;
+  const r = b.getBoundingClientRect(); b.style.setProperty("--x", (e.clientX-r.left)+"px"); b.style.setProperty("--y",(e.clientY-r.top)+"px");
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || b.disabled) return;
+  const r = b.getBoundingClientRect();
+  send({action:b.dataset.action,id:b.dataset.id,y:Math.round(r.bottom)});
+});
+window.chrome?.webview?.addEventListener("message", e => render(e.data));
+send({action:"ready",id:"",y:0});
+</script></body></html>

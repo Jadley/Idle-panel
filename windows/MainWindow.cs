@@ -1,6 +1,9 @@
 using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
+using System.IO;
+using System.Web.Script.Serialization;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 using System.Linq;
 using System.Media;
 using System.Threading.Tasks;
@@ -18,10 +21,11 @@ internal sealed class MainWindow : Form
         AutoToolTip = false, AutoSize = false, Size = new Size(34, 28), DisplayStyle = ToolStripItemDisplayStyle.Text,
         Font = Appearance.Symbols };
     private readonly TableLayoutPanel grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(4) };
-    private readonly Panel brand = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = Color.Transparent };
+    private WebView2 sidebarView;
+    private bool sidebarReady;
+    private readonly JavaScriptSerializer json = new JavaScriptSerializer();
     private Appearance palette;
-    private readonly Panel sidebar = new Panel { Width = 220, Dock = DockStyle.Left, AutoScroll = true, Padding = new Padding(8) };
-    private readonly FlowLayoutPanel items = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.TopDown };
+    private readonly Panel sidebar = new Panel { Width = 220, Dock = DockStyle.Left, Padding = Padding.Empty };
     private readonly NotifyIcon notifier = new NotifyIcon { Icon = SystemIcons.Application, Text = "IdlePanel", Visible = true };
     private bool editing;
     private bool ready;
@@ -57,33 +61,6 @@ internal sealed class MainWindow : Form
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         accounts = Enumerable.Range(0, 2).Select(i => new AccountPane(i, store, catalog, Notify, RefreshSidebar)).ToArray();
         for (int i = 0; i < accounts.Length; i++) grid.Controls.Add(accounts[i], i, 0);
-        brand.Paint += (_, e) =>
-        {
-            var g = e.Graphics;
-            var state = g.Save();
-            float scale = brand.DeviceDpi / 96f;
-            g.ScaleTransform(scale, scale);
-            g.TranslateTransform(3, 5);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var line = new Pen(brand.ForeColor, 1.6f) { LineJoin = LineJoin.Round };
-            using var face = new SolidBrush(brand.ForeColor);
-            g.DrawPolygon(line, new[] { new PointF(2.5f, 5), new PointF(10.5f, 7.5f), new PointF(10.5f, 20), new PointF(2.5f, 17.5f) });
-            g.FillPolygon(face, new[] { new PointF(13, 7), new PointF(22, 4), new PointF(22, 17.5f), new PointF(13, 20.5f) });
-            g.Restore(state);
-        };
-        brand.Controls.Add(new Label { Text = "IdlePanel", Font = Appearance.Wordmark, BackColor = Color.Transparent,
-            AutoSize = true, Location = new Point(33, 6) });
-        sidebar.Paint += (_, e) =>
-        {
-            if (palette == null || palette.HighContrast || sidebar.ClientSize.Width < 1) return;
-            var area = new Rectangle(0, 0, sidebar.ClientSize.Width, 310 * sidebar.DeviceDpi / 96);
-            using var glow = new LinearGradientBrush(area, palette.Wash, palette.Rail, LinearGradientMode.Vertical);
-            e.Graphics.FillRectangle(glow, area);
-        };
-        items.BackColor = Color.Transparent;
-        items.Padding = new Padding(0, 10, 0, 0);
-        sidebar.Controls.Add(items);
-        sidebar.Controls.Add(brand);
         Controls.Add(grid);
         Controls.Add(sidebar);
         Controls.Add(toolbar);
@@ -94,8 +71,10 @@ internal sealed class MainWindow : Form
         {
             try { catalog.InstallBundled(); }
             catch (Exception e) { MessageBox.Show(this, e.Message, "Extensão /hunt"); }
+            var sidebarLoading = StartSidebarAsync();
             await Task.WhenAll(accounts.Select(a => a.StartAsync()));
             if (!IsDisposed) { ready = true; RefreshSidebar(); }
+            await sidebarLoading;
         };
     }
 
@@ -111,7 +90,7 @@ internal sealed class MainWindow : Form
         if (accounts == null || IsDisposed) return;
         palette = new Appearance(store.Data.Theme);
         BackColor = sidebar.BackColor = grid.BackColor = toolbar.BackColor = palette.Rail;
-        ForeColor = toolbar.ForeColor = brand.ForeColor = palette.Ink;
+        ForeColor = toolbar.ForeColor = palette.Ink;
         sidebar.Invalidate(true);
         toolbar.Renderer = palette.Renderer();
         themeMenu.DropDown.BackColor = palette.Surface;
@@ -154,46 +133,104 @@ internal sealed class MainWindow : Form
         try { store.Save(); }
         catch (Exception e) { MessageBox.Show(this, e.Message, "Não foi possível salvar as preferências"); }
     }
-    private void LabelRow(string text)
+    private async Task StartSidebarAsync()
     {
-        items.Controls.Add(new Label { Text = text, Font = Appearance.Heading, ForeColor = palette.HeadingInk, BackColor = Color.Transparent, Width = 185, AutoSize = false, Height = 26, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true });
+        sidebarReady = false;
+        while (sidebar.Controls.Count > 0) sidebar.Controls[0].Dispose();
+        var view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = palette.Rail,
+            CreationProperties = new CoreWebView2CreationProperties { UserDataFolder = Path.Combine(store.Root, "Interface") } };
+        sidebarView = view;
+        sidebar.Controls.Add(view);
+        try
+        {
+            await view.EnsureCoreWebView2Async();
+            if (IsDisposed || view != sidebarView) return;
+            var core = view.CoreWebView2;
+            core.Settings.AreHostObjectsAllowed = false;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.NavigationStarting += (_, e) => e.Cancel = e.Uri != "about:blank";
+            core.NewWindowRequested += (_, e) => e.Handled = true;
+            core.ProcessFailed += (_, e) =>
+            {
+                if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited ||
+                    e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+                    BeginInvoke(new Action(() => ShowSidebarRetry(view)));
+            };
+            core.WebMessageReceived += (_, e) =>
+            {
+                if (e.Source != "about:blank" || view != sidebarView) return;
+                var message = json.Deserialize<SidebarAction>(e.WebMessageAsJson);
+                if (message == null) return;
+                BeginInvoke(new Action(() => { if (!IsDisposed && view == sidebarView) HandleSidebarAction(message); }));
+            };
+            using var asset = typeof(MainWindow).Assembly.GetManifestResourceStream("sidebar.html");
+            using var reader = new StreamReader(asset);
+            core.NavigateToString(reader.ReadToEnd());
+        }
+        catch (Exception) { ShowSidebarRetry(view); }
     }
-    private Button ButtonRow(string text, EventHandler click, bool enabled = true)
+
+    private void ShowSidebarRetry(WebView2 view)
     {
-        var button = new Button { Text = text, Width = 185, Height = 30, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Enabled = enabled };
-        palette.StyleButton(button);
-        button.Click += click;
-        items.Controls.Add(button);
-        return button;
+        if (IsDisposed || view != sidebarView) return;
+        sidebarReady = false;
+        sidebarView = null;
+        view.Dispose();
+        var retry = new Button { Text = "Reabrir barra lateral", Dock = DockStyle.Top, Height = 38 };
+        palette.StyleButton(retry);
+        retry.Click += async (_, __) => await StartSidebarAsync();
+        sidebar.Controls.Add(retry);
     }
+
+    private sealed class SidebarAction
+    {
+        public string action { get; set; }
+        public string id { get; set; }
+        public int y { get; set; }
+    }
+
+    private void HandleSidebarAction(SidebarAction m)
+    {
+        if (m.action == "ready") { sidebarReady = true; RefreshSidebar(); return; }
+        if (m.action == "session" && int.TryParse(m.id, out int side) && side >= 0 && side < accounts.Length)
+        { Configure(accounts[side]); return; }
+        if (!ready || editing) return;
+        switch (m.action)
+        {
+            case "import": _ = EditAsync(Import); break;
+            case "extension":
+                if (Guid.TryParse(m.id, out var key) && store.Data.Addons.FirstOrDefault(a => a.Key == key) is Addon addon)
+                    OpenExtensionMenu(addon, m.y);
+                break;
+            case "retry":
+                string errors = ExtensionErrors();
+                if (errors.Length > 0 && MessageBox.Show(this, errors + "\n\nTentar novamente?", "Extensões", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                    _ = EditAsync(() => { });
+                break;
+        }
+    }
+
+    private string ExtensionErrors() => string.Join(Environment.NewLine, accounts.Where(a => a.ExtensionError.Length > 0)
+        .Select(a => a.Options.Name + ": " + a.ExtensionError));
+
     private void RefreshSidebar()
     {
-        if (IsDisposed || accounts == null) return;
-        items.SuspendLayout();
-        while (items.Controls.Count > 0) items.Controls[0].Dispose();
-        LabelRow("Sessões");
-        for (int i = 0; i < accounts.Length; i++)
-        {
-            var account = accounts[i];
-            var button = new SessionButton(i, account.Options.Name, palette) { Width = 185, Height = 44 };
-            button.Click += (_, __) => Configure(account);
-            items.Controls.Add(button);
-        }
-        LabelRow("Extensões");
-        foreach (var addon in store.Data.Addons.ToArray())
-            ButtonRow((addon.Removing ? "Removendo · " : addon.Enabled ? "✓  " : "○  ") + addon.Name,
-                (sender, _) => OpenExtensionMenu((Control)sender, addon), ready && !editing);
-        ButtonRow("Adicionar extensão…", async (_, __) => await EditAsync(Import), ready && !editing);
-        string errors = string.Join(Environment.NewLine, accounts.Where(a => a.ExtensionError.Length > 0)
-            .Select(a => a.Options.Name + ": " + a.ExtensionError));
-        if (errors.Length > 0)
-            ButtonRow("Ver falha de extensão…", async (_, __) =>
-            {
-                if (MessageBox.Show(this, errors + "\n\nTentar novamente?", "Extensões", MessageBoxButtons.YesNo) == DialogResult.Yes)
-                    await EditAsync(() => { });
-            }, ready && !editing);
-        items.ResumeLayout(true);
+        var view = sidebarView;
+        if (!sidebarReady || IsDisposed || view == null || view.IsDisposed) return;
+        var state = new {
+            theme = palette.Dark ? "dark" : "light",
+            accounts = accounts.Select(a => new { name = a.Options.Name, reload = a.Options.AutoReload }).ToArray(),
+            addons = store.Data.Addons.Select(a => new { id = a.Key.ToString(), name = a.Name, enabled = a.Enabled,
+                disabled = !ready || editing, error = a.Removing,
+                hint = a.Removing ? "Removendo" : a.Enabled ? "Ativa nas duas sessões" : "Desativada" }).ToArray(),
+            available = true, canAdd = ready && !editing, note = "", errors = ready && !editing && ExtensionErrors().Length > 0
+        };
+        try { view.CoreWebView2.PostWebMessageAsJson(json.Serialize(state)); }
+        catch (InvalidOperationException) { ShowSidebarRetry(view); }
+        catch (System.Runtime.InteropServices.COMException) { ShowSidebarRetry(view); }
     }
+
     private void Configure(AccountPane pane)
     {
         using var box = new Form { Text = "Configurar sessão", StartPosition = FormStartPosition.CenterParent,
@@ -218,7 +255,7 @@ internal sealed class MainWindow : Form
         pane.ApplyOptions();
         RefreshSidebar();
     }
-    private void OpenExtensionMenu(Control button, Addon addon)
+    private void OpenExtensionMenu(Addon addon, int y)
     {
         var menu = new ContextMenuStrip { Renderer = palette.Renderer(), ForeColor = palette.Ink, BackColor = palette.Surface };
         if (!addon.Removing)
@@ -230,7 +267,7 @@ internal sealed class MainWindow : Form
         }
         else menu.Items.Add("Concluir remoção", null, async (_, __) => await EditAsync(() => { }));
         menu.Closed += (_, __) => BeginInvoke(new Action(menu.Dispose));
-        menu.Show(button, new Point(0, button.Height));
+        menu.Show(sidebar, new Point(12, Math.Min(sidebar.Height, Math.Max(0, y) * sidebar.DeviceDpi / 96)));
     }
     private void Import()
     {

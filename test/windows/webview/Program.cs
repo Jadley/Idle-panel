@@ -93,6 +93,7 @@ internal static class Program
                         item.PerformClick();
                         if (!item.Checked || picker.ShowDropDownArrow || picker.Text.Length != 1 ||
                             !picker.AccessibleName.Contains(item.Text)) throw new Exception("Ícone de aparência incorreto.");
+                        if (mode != "system") await WaitSidebar(form, $"document.documentElement.dataset.theme === '{mode}' && document.querySelectorAll('.session').length === 2 && !!document.querySelector('.addon')");
                         foreach (var pane in panes) await Wait(pane, "sessionStorage.loads === '1'");
                     }
                 }
@@ -116,6 +117,18 @@ internal static class Program
         };
         Application.Run(form);
         if (failure != null) throw failure;
+    }
+
+    static async Task WaitSidebar(MainWindow form, string condition)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed.TotalSeconds < 30)
+        {
+            var sidebar = form.Controls.OfType<Panel>().SelectMany(p => p.Controls.OfType<WebView2>()).FirstOrDefault();
+            if (sidebar?.CoreWebView2 != null && await sidebar.CoreWebView2.ExecuteScriptAsync(condition) == "true") return;
+            await Task.Delay(100);
+        }
+        throw new TimeoutException("Barra lateral: " + condition);
     }
 
     static async Task Wait(AccountPane pane, string condition, int seconds = 30)
