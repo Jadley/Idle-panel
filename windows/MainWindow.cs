@@ -1,0 +1,166 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using System.Media;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace PainelPokeIdle;
+
+internal sealed class MainWindow : Form
+{
+    private readonly LocalStore store;
+    private readonly ExtensionCatalog catalog;
+    private readonly AccountPane[] accounts;
+    private readonly Panel sidebar = new Panel { Width = 220, Dock = DockStyle.Left, AutoScroll = true, Padding = new Padding(8) };
+    private readonly FlowLayoutPanel items = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.TopDown };
+    private readonly NotifyIcon notifier = new NotifyIcon { Icon = SystemIcons.Application, Text = "Painel PokéIdle", Visible = true };
+    private bool editing;
+    private bool ready;
+
+    public MainWindow(LocalStore store)
+    {
+        this.store = store;
+        catalog = new ExtensionCatalog(store);
+        Text = "Painel PokéIdle";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        notifier.Icon = Icon;
+        StartPosition = FormStartPosition.CenterScreen;
+        Size = new Size(1380, 800);
+        MinimumSize = new Size(780, 440);
+        WindowState = FormWindowState.Maximized;
+        Font = SystemFonts.MessageBoxFont;
+        var toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top };
+        toolbar.Items.Add("☰  Sessões e extensões", null, (_, __) =>
+        {
+            sidebar.Visible = !sidebar.Visible;
+            store.Data.Sidebar = sidebar.Visible;
+            SaveOrShowError();
+        });
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, CellBorderStyle = TableLayoutPanelCellBorderStyle.Single };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        accounts = Enumerable.Range(0, 2).Select(i => new AccountPane(i, store, catalog, Notify, RefreshSidebar)).ToArray();
+        for (int i = 0; i < accounts.Length; i++) grid.Controls.Add(accounts[i], i, 0);
+        sidebar.Controls.Add(items);
+        Controls.Add(grid);
+        Controls.Add(sidebar);
+        Controls.Add(toolbar);
+        sidebar.Visible = store.Data.Sidebar;
+        RefreshSidebar();
+        notifier.DoubleClick += (_, __) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
+        Shown += async (_, __) =>
+        {
+            try { catalog.InstallBundled(); }
+            catch (Exception e) { MessageBox.Show(this, e.Message, "Extensão /hunt"); }
+            await Task.WhenAll(accounts.Select(a => a.StartAsync()));
+            if (!IsDisposed) { ready = true; RefreshSidebar(); }
+        };
+    }
+
+    private void Notify(string name, string message)
+    {
+        SystemSounds.Exclamation.Play();
+        notifier.ShowBalloonTip(5000, "PokéIdle · " + name, message, ToolTipIcon.Warning);
+    }
+
+    private void SaveOrShowError()
+    {
+        try { store.Save(); }
+        catch (Exception e) { MessageBox.Show(this, e.Message, "Não foi possível salvar as preferências"); }
+    }
+    private void LabelRow(string text)
+    {
+        items.Controls.Add(new Label { Text = text, Width = 185, AutoSize = false, Height = 26, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true });
+    }
+    private void ButtonRow(string text, EventHandler click, bool enabled = true)
+    {
+        var button = new Button { Text = text, Width = 185, Height = 30, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Enabled = enabled };
+        button.Click += click;
+        items.Controls.Add(button);
+    }
+    private void RefreshSidebar()
+    {
+        if (IsDisposed || accounts == null) return;
+        items.SuspendLayout();
+        while (items.Controls.Count > 0) items.Controls[0].Dispose();
+        LabelRow("Sessões");
+        foreach (var account in accounts)
+            ButtonRow(account.Options.Name + "  ⚙", (_, __) => Configure(account));
+        LabelRow("Extensões");
+        foreach (var addon in store.Data.Addons.ToArray())
+            ButtonRow((addon.Removing ? "Removendo · " : addon.Enabled ? "✓  " : "○  ") + addon.Name,
+                (sender, _) => OpenExtensionMenu((Control)sender, addon), ready && !editing);
+        ButtonRow("Adicionar extensão…", async (_, __) => await EditAsync(Import), ready && !editing);
+        string errors = string.Join(Environment.NewLine, accounts.Where(a => a.ExtensionError.Length > 0)
+            .Select(a => a.Options.Name + ": " + a.ExtensionError));
+        if (errors.Length > 0)
+            ButtonRow("Ver falha de extensão…", async (_, __) =>
+            {
+                if (MessageBox.Show(this, errors + "\n\nTentar novamente?", "Extensões", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                    await EditAsync(() => { });
+            }, ready && !editing);
+        items.ResumeLayout(true);
+    }
+    private void Configure(AccountPane pane)
+    {
+        using var box = new Form { Text = "Configurar sessão", StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(300, 166), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
+        var name = new TextBox { Text = pane.Options.Name, MaxLength = 48, Bounds = new Rectangle(12, 34, 275, 24) };
+        var alerts = new CheckBox { Text = "Alertas de queda", Checked = pane.Options.Alerts, Bounds = new Rectangle(12, 65, 275, 22) };
+        var reload = new CheckBox { Text = "Recarregar após uma queda", Checked = pane.Options.AutoReload, Bounds = new Rectangle(12, 91, 275, 22) };
+        var ok = new Button { Text = "Salvar", DialogResult = DialogResult.OK, Bounds = new Rectangle(207, 126, 80, 27) };
+        box.Controls.AddRange(new Control[] { new Label { Text = "Nome no painel", Location = new Point(12, 12) }, name, alerts, reload, ok });
+        box.AcceptButton = ok;
+        if (box.ShowDialog(this) != DialogResult.OK) return;
+        if (name.Text.Trim().Length > 0) pane.Options.Name = name.Text.Trim();
+        pane.Options.Alerts = alerts.Checked;
+        pane.Options.AutoReload = reload.Checked;
+        SaveOrShowError();
+        pane.ApplyOptions();
+        RefreshSidebar();
+    }
+    private void OpenExtensionMenu(Control button, Addon addon)
+    {
+        var menu = new ContextMenuStrip();
+        if (!addon.Removing)
+        {
+            menu.Items.Add(addon.Enabled ? "Desativar nas duas contas" : "Ativar nas duas contas", null,
+                async (_, __) => await EditAsync(() => { addon.Enabled = !addon.Enabled; store.Save(); }));
+            menu.Items.Add("Remover do painel", null, async (_, __) =>
+                await EditAsync(() => { addon.Removing = true; store.Save(); }));
+        }
+        else menu.Items.Add("Concluir remoção", null, async (_, __) => await EditAsync(() => { }));
+        menu.Closed += (_, __) => BeginInvoke(new Action(menu.Dispose));
+        menu.Show(button, new Point(0, button.Height));
+    }
+    private void Import()
+    {
+        using var dialog = new OpenFileDialog { Title = "Adicionar extensão às duas contas", Filter = "ZIP ou manifesto da extensão|*.zip;manifest.json" };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        catalog.ImportSelection(dialog.FileName, description => MessageBox.Show(this,
+            "Ativar nas duas contas?\n\n" + description,
+            "Adicionar extensão", MessageBoxButtons.YesNo) == DialogResult.Yes);
+    }
+
+    private async Task EditAsync(Action edit)
+    {
+        if (editing) return;
+        editing = true;
+        try
+        {
+            edit();
+            RefreshSidebar();
+            await Task.WhenAll(accounts.Select(a => a.SyncExtensionsAsync()));
+        }
+        catch (Exception e) { if (!IsDisposed) MessageBox.Show(this, e.Message, "Extensões"); }
+        finally { editing = false; RefreshSidebar(); }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) notifier.Dispose();
+        base.Dispose(disposing);
+    }
+}

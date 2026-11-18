@@ -1,0 +1,112 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using PainelPokeIdle;
+
+internal static class Program
+{
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args.Length != 1) { Console.Error.WriteLine("Informe o ZIP verificado da /hunt."); return 2; }
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        string root = Path.Combine(Path.GetTempPath(), "pokeidle-teste-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new LocalStore(root);
+            new ExtensionCatalog(store).Import(Path.GetFullPath(args[0]), _ => true, true);
+            TestWindow(store, true);
+            TestWindow(new LocalStore(root), false);
+            Console.WriteLine("WebView2: /hunt em duas contas, cookies e sessões persistentes e recarga individual OK.");
+            return 0;
+        }
+        catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+        finally
+        {
+            for (int i = 0; i < 25 && Directory.Exists(root); i++)
+            {
+                try { Directory.Delete(root, true); }
+                catch (IOException) { System.Threading.Thread.Sleep(200); }
+                catch (UnauthorizedAccessException) { System.Threading.Thread.Sleep(200); }
+            }
+        }
+    }
+
+    static void TestWindow(LocalStore store, bool seed)
+    {
+        using var fixture = Assembly.GetExecutingAssembly().GetManifestResourceStream("jogo.html");
+        using var copy = new MemoryStream();
+        fixture.CopyTo(copy);
+        byte[] html = copy.ToArray();
+        using var form = new MainWindow(store);
+        var panes = form.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<AccountPane>()
+            .OrderBy(a => a.Options.Name).ToArray();
+        foreach (var pane in panes)
+            pane.ControlAdded += (_, e) =>
+            {
+                if (!(e.Control is WebView2 browser)) return;
+                browser.CoreWebView2InitializationCompleted += (s, evt) =>
+                {
+                    if (!evt.IsSuccess) return;
+                    var core = browser.CoreWebView2;
+                    core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+                    core.WebResourceRequested += (o, request) =>
+                    {
+                        bool game = request.Request.Uri == "https://pokeidle.io/app";
+                        request.Response = core.Environment.CreateWebResourceResponse(
+                            new MemoryStream(game ? html : Array.Empty<byte>()), game ? 200 : 404,
+                            game ? "OK" : "Not Found", "Content-Type: text/html; charset=utf-8");
+                    };
+                };
+            };
+        Exception failure = null;
+        form.Shown += async (_, __) =>
+        {
+            try
+            {
+                for (int i = 0; i < panes.Length; i++)
+                {
+                    await Wait(panes[i], "!!document.querySelector('#p-ativo .pih-btn') && !!window.__pokeidleHunt?.hookInstalado");
+                    var view = panes[i].Controls.OfType<WebView2>().Single();
+                    if (seed)
+                    {
+                        await Wait(panes[i], "localStorage.getItem('conta') === null && document.cookie === ''");
+                        await view.CoreWebView2.ExecuteScriptAsync($"localStorage.setItem('conta','{i}'); document.cookie='conta={i};max-age=3600;path=/'");
+                    }
+                    await Wait(panes[i], $"localStorage.conta === '{i}' && document.cookie === 'conta={i}'");
+                }
+                if (!seed)
+                {
+                    var left = panes[0].Controls.OfType<WebView2>().Single();
+                    await left.CoreWebView2.ExecuteScriptAsync("document.querySelector('#hud-log div').textContent='conexão perdida — reconectando'");
+                    await Wait(panes[0], "sessionStorage.loads === '2'", 50);
+                    await Wait(panes[1], "sessionStorage.loads === '1'");
+                }
+            }
+            catch (Exception e) { failure = e; }
+            finally { form.Close(); }
+        };
+        Application.Run(form);
+        if (failure != null) throw failure;
+    }
+
+    static async Task Wait(AccountPane pane, string condition, int seconds = 30)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < TimeSpan.FromSeconds(seconds))
+        {
+            var view = pane.Controls.OfType<WebView2>().FirstOrDefault();
+            if (view?.CoreWebView2 != null && await view.CoreWebView2.ExecuteScriptAsync(condition) == "true") return;
+            await Task.Delay(250);
+        }
+        throw new TimeoutException(pane.Options.Name + ": " + condition + " " + pane.ExtensionError);
+    }
+}

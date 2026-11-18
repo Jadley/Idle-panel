@@ -1,2 +1,6 @@
 .DS_Store
 dist/
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
