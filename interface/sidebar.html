@@ -32,8 +32,14 @@ main { padding:0 13px 20px }
 header { padding:19px 2px 17px; display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--line); font-size:19px; font-weight:680; letter-spacing:-.7px }
 .fold { width:23px; height:20px; position:relative; display:inline-block }
 .fold::before,.fold::after { content:""; position:absolute; top:4px; width:9px; height:13px }
-.fold::before { left:1px; box-sizing:border-box; border:1.6px solid currentColor; transform:skewY(17deg) }
-.fold::after { left:13px; background:currentColor; transform:skewY(-17deg) }
+.fold::before { left:1px; box-sizing:border-box; border:1.6px solid #B7A6FF; transform:skewY(17deg) }
+.fold::after { left:13px; background:#D2F36B; transform:skewY(-17deg) }
+:root[data-theme=light] .fold::before,:root[data-theme=light] .fold::after { outline:1px solid #20251f40 }
+@media (forced-colors:active) {
+  .fold::before,.fold::after { forced-color-adjust:none }
+  .fold::before { border-color:CanvasText }
+  .fold::after { background:CanvasText }
+}
 section { margin-top:22px }
 h2 { margin:0 1px 10px; color:var(--muted); font:650 10px/1.4 ui-monospace,Consolas,monospace; text-transform:uppercase; letter-spacing:1.25px }
 button { font:inherit; color:inherit; cursor:pointer; text-align:left }

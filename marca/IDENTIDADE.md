@@ -1,6 +1,6 @@
 # IdlePanel
 
-O símbolo Dobra representa as duas contas como telas ligadas pelo centro. A abertura violeta e o recorte horizontal na face verde-lima identificam o ícone do aplicativo. Na barra lateral, uma face em contorno e outra preenchida formam uma marca monocromática compacta.
+O símbolo Dobra representa as duas contas como telas ligadas pelo centro. A abertura violeta e o recorte horizontal na face verde-lima identificam o ícone do aplicativo. Na barra lateral, a face esquerda é um contorno violeta (#B7A6FF) e a direita é preenchida de verde-lima (#D2F36B) nos dois temas.
 
 O tema claro usa marfim (#F6F7F3) com reflexos verde-sálvia. O escuro usa grafite (#202026) com reflexos violeta. Violeta (#B7A6FF) identifica a primeira conta e lima (#D2F36B) identifica a segunda. Sobre superfícies claras, os textos usam variações mais escuras dessas cores.
 
