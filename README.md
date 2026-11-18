@@ -4,12 +4,12 @@ Abra duas contas do PokéIdle lado a lado na mesma janela. Cada lado guarda seu 
 
 ## Baixe o app
 
-Escolha o arquivo para o seu computador. Os dois pacotes já vêm compilados.
+Para testar ou compartilhar o app, use a [página da versão 0.4.0](https://github.com/Jadley/Idle-panel/releases/tag/v0.4.0). Para baixar diretamente, escolha seu sistema na tabela.
 
 | Seu computador | Download da versão 0.4.0 |
 | --- | --- |
-| Windows 10 ou 11, processador x64 (Intel ou AMD) | [Baixar para Windows](downloads/Idle-panel-v0.4.0-Windows-x64.zip?raw=true) |
-| Mac com chip Apple Silicon (M1 ou posterior), macOS 14 ou mais recente | [Baixar para Mac](downloads/Idle-panel-v0.4.0-macOS-Apple-Silicon.zip?raw=true) |
+| Windows 10 ou 11, processador x64 (Intel ou AMD) | [Baixar para Windows](https://github.com/Jadley/Idle-panel/releases/download/v0.4.0/Idle-panel-v0.4.0-Windows-x64.zip) |
+| Mac com chip Apple Silicon (M1 ou posterior), macOS 14 ou mais recente | [Baixar para Mac](https://github.com/Jadley/Idle-panel/releases/download/v0.4.0/Idle-panel-v0.4.0-macOS-Apple-Silicon.zip) |
 
 ## Abrir no Windows
 
