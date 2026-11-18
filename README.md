@@ -4,7 +4,7 @@ Abra duas contas do PokéIdle lado a lado na mesma janela. Cada lado guarda seu 
 
 ## Baixe o app
 
-Para testar ou compartilhar o app, use a [página da versão 0.4.0](https://github.com/Jadley/Idle-panel/releases/tag/v0.4.0). Para baixar diretamente, escolha seu sistema na tabela.
+Para testar ou compartilhar o app, use a [página da versão 0.4.0](https://github.com/Jadley/Idle-panel/releases/tag/v0.4.0). Para baixar diretamente, escolha seu sistema na tabela. Como o repositório é privado, entre no GitHub com uma conta que tenha acesso ao projeto.
 
 | Seu computador | Download da versão 0.4.0 |
 | --- | --- |
