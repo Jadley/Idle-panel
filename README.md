@@ -40,13 +40,15 @@ O pacote para Mac usa assinatura local. Caso o macOS informe que não pôde veri
 - **Recuperar uma conexão.** Com a recarga automática ligada, o app espera cerca de 30 segundos pela reconexão do jogo. Se a falha continuar, recarrega apenas o painel afetado. Sem internet, aguarda a rede voltar. Use **↻** para recarregar uma conta manualmente.
 - **Voltar a jogar depois.** Basta reabrir o IdlePanel no mesmo computador. Cada perfil conserva sua sessão enquanto ela estiver válida no jogo. O monitor de quedas funciona com o app aberto e o computador acordado.
 
-## Escolher a aparência na versão 0.5.0
+## Escolher a aparência (a partir da versão 0.5.0)
 
 No canto superior direito, abra o seletor de aparência. **Sistema** acompanha o tema do computador. **Claro** e **Escuro** mantêm o painel na aparência escolhida. A troca é imediata, mantém as duas sessões abertas e fica salva para a próxima vez. O PokéIdle controla as cores da página do jogo.
 
 Na barra lateral e nos cabeçalhos, **01** em violeta identifica a conta da esquerda e **02** em verde-lima identifica a da direita. Os números acompanham as contas mesmo depois de você renomeá-las.
 
-![Barra lateral do IdlePanel nos temas claro e escuro](marca/aparencia.png)
+A versão 0.5.1 traz o ícone **Dobra**, que representa as duas telas lado a lado. O tema claro combina marfim e reflexos de verde-lima. O escuro combina grafite e reflexos de violeta.
+
+![Ícone Dobra e barra lateral nos temas claro e escuro do IdlePanel](marca/aparencia.png)
 
 ## Ativar a extensão /hunt
 

@@ -83,8 +83,7 @@ final class AccountPane: NSView, WKNavigationDelegate {
         reloadButton.bezelStyle = .accessoryBarAction
         reloadButton.toolTip = "Recarregar a conta \(number)"
         let header = NSStackView(views: [icon, title, NSView(), indicator, statusLabel, reloadButton])
-        let background = PanelSurface()
-        background.fill = Identity.surface
+        let background = HeaderSurface()
         background.translatesAutoresizingMaskIntoConstraints = false
         addSubview(background)
         header.spacing = 8

@@ -45,6 +45,8 @@ internal sealed class AccountPane : UserControl
         this.notify = notify;
         this.extensionsChanged = extensionsChanged;
         Dock = DockStyle.Fill;
+        header.Paint += (_, e) => palette?.PaintHeader(e.Graphics, header.ClientRectangle);
+        name.BackColor = status.BackColor = Color.Transparent;
         badge.Text = (index + 1).ToString("00");
         name.Font = Appearance.Heading;
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -77,6 +79,7 @@ internal sealed class AccountPane : UserControl
     {
         palette = colors;
         BackColor = header.BackColor = colors.Surface;
+        header.Invalidate(true);
         name.ForeColor = colors.Ink;
         badge.ForeColor = colors.Accent(index);
         badge.BackColor = colors.Tint(index);

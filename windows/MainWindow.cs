@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Media;
 using System.Threading.Tasks;
@@ -15,7 +16,9 @@ internal sealed class MainWindow : Form
     private readonly ToolStrip toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top, AutoSize = false, Height = 38, Padding = new Padding(8, 4, 8, 4) };
     private readonly ToolStripDropDownButton themeMenu = new ToolStripDropDownButton { Alignment = ToolStripItemAlignment.Right, AccessibleName = "Aparência do painel" };
     private readonly TableLayoutPanel grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(4) };
-    private readonly Panel brand = new Panel { Dock = DockStyle.Top, Height = 66 };
+    private readonly Panel brand = new Panel { Dock = DockStyle.Top, Height = 68, BackgroundImageLayout = ImageLayout.Stretch };
+    private readonly Bitmap lightArt = BrandImage("faixa-clara.png");
+    private readonly Bitmap darkArt = BrandImage("faixa-escura.png");
     private Appearance palette;
     private readonly Panel sidebar = new Panel { Width = 220, Dock = DockStyle.Left, AutoScroll = true, Padding = new Padding(8) };
     private readonly FlowLayoutPanel items = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.TopDown };
@@ -53,12 +56,21 @@ internal sealed class MainWindow : Form
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         accounts = Enumerable.Range(0, 2).Select(i => new AccountPane(i, store, catalog, Notify, RefreshSidebar)).ToArray();
         for (int i = 0; i < accounts.Length; i++) grid.Controls.Add(accounts[i], i, 0);
-        var symbol = new PictureBox { Bounds = new Rectangle(2, 10, 40, 40), SizeMode = PictureBoxSizeMode.Zoom };
-        using (var resource = typeof(MainWindow).Assembly.GetManifestResourceStream("simbolo.png"))
-        using (var image = Image.FromStream(resource)) symbol.Image = new Bitmap(image);
+        var symbol = new PictureBox { Bounds = new Rectangle(10, 14, 40, 40), BackColor = Color.Transparent,
+            SizeMode = PictureBoxSizeMode.Zoom, Image = BrandImage("simbolo.png") };
         symbol.Disposed += (_, __) => symbol.Image?.Dispose();
         brand.Controls.Add(symbol);
-        brand.Controls.Add(new Label { Text = "IdlePanel", Font = Appearance.Wordmark, AutoSize = true, Location = new Point(47, 16) });
+        brand.Controls.Add(new Label { Text = "IdlePanel", Font = Appearance.Wordmark, BackColor = Color.Transparent,
+            AutoSize = true, Location = new Point(55, 20) });
+        sidebar.Paint += (_, e) =>
+        {
+            if (palette == null || palette.HighContrast || sidebar.ClientSize.Width < 1) return;
+            var area = new Rectangle(0, 0, sidebar.ClientSize.Width, 310 * sidebar.DeviceDpi / 96);
+            using var glow = new LinearGradientBrush(area, palette.Wash, palette.Rail, LinearGradientMode.Vertical);
+            e.Graphics.FillRectangle(glow, area);
+        };
+        items.BackColor = Color.Transparent;
+        items.Padding = new Padding(0, 10, 0, 0);
         sidebar.Controls.Add(items);
         sidebar.Controls.Add(brand);
         Controls.Add(grid);
@@ -76,6 +88,13 @@ internal sealed class MainWindow : Form
         };
     }
 
+    private static Bitmap BrandImage(string name)
+    {
+        using var resource = typeof(MainWindow).Assembly.GetManifestResourceStream(name);
+        using var image = Image.FromStream(resource);
+        return new Bitmap(image);
+    }
+
     internal void SelectAppearance(string choice)
     {
         store.Data.Theme = choice;
@@ -89,6 +108,8 @@ internal sealed class MainWindow : Form
         palette = new Appearance(store.Data.Theme);
         BackColor = sidebar.BackColor = grid.BackColor = toolbar.BackColor = palette.Rail;
         ForeColor = toolbar.ForeColor = brand.ForeColor = palette.Ink;
+        brand.BackgroundImage = palette.HighContrast ? null : (palette.Dark ? darkArt : lightArt);
+        sidebar.Invalidate(true);
         toolbar.Renderer = palette.Renderer();
         themeMenu.DropDown.BackColor = palette.Surface;
         themeMenu.DropDown.ForeColor = palette.Ink;
@@ -133,7 +154,7 @@ internal sealed class MainWindow : Form
     }
     private void LabelRow(string text)
     {
-        items.Controls.Add(new Label { Text = text, Font = Appearance.Heading, ForeColor = palette.Muted, Width = 185, AutoSize = false, Height = 26, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true });
+        items.Controls.Add(new Label { Text = text, Font = Appearance.Heading, ForeColor = palette.HeadingInk, BackColor = Color.Transparent, Width = 185, AutoSize = false, Height = 26, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true });
     }
     private Button ButtonRow(string text, EventHandler click, bool enabled = true)
     {
@@ -152,11 +173,9 @@ internal sealed class MainWindow : Form
         for (int i = 0; i < accounts.Length; i++)
         {
             var account = accounts[i];
-            var button = ButtonRow((i + 1).ToString("00") + "   " + account.Options.Name, (_, __) => Configure(account));
-            button.ForeColor = palette.Accent(i);
-            button.Height = 38;
-            button.Font = Appearance.Heading;
-            button.AccessibleName = "Configurar " + account.Options.Name;
+            var button = new SessionButton(i, account.Options.Name, palette) { Width = 185, Height = 44 };
+            button.Click += (_, __) => Configure(account);
+            items.Controls.Add(button);
         }
         LabelRow("Extensões");
         foreach (var addon in store.Data.Addons.ToArray())
@@ -236,7 +255,13 @@ internal sealed class MainWindow : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) notifier.Dispose();
+        if (disposing)
+        {
+            brand.BackgroundImage = null;
+            lightArt.Dispose();
+            darkArt.Dispose();
+            notifier.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

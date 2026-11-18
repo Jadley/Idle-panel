@@ -1,47 +1,53 @@
-import AppKit
+import Foundation
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 
-// O mesmo desenho produz o símbolo da interface e os ícones do aplicativo.
-let destination = URL(fileURLWithPath: CommandLine.arguments[1])
-let size = 1024
-let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
-                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-NSGraphicsContext.saveGraphicsState()
-NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-func color(_ hex: Int) -> NSColor {
-    NSColor(srgbRed: CGFloat(hex >> 16) / 255, green: CGFloat((hex >> 8) & 255) / 255,
-            blue: CGFloat(hex & 255) / 255, alpha: 1)
+// Constrói os dois formatos do sistema a partir do mesmo PNG usado na barra lateral.
+let output = URL(fileURLWithPath: CommandLine.arguments[1])
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+let input = try Data(contentsOf: root.appendingPathComponent("marca/simbolo.png"))
+guard let source = CGImageSourceCreateWithData(input as CFData, nil),
+      let original = CGImageSourceCreateImageAtIndex(source, 0, nil) else { fatalError("Símbolo inválido") }
+
+func png(_ size: Int) -> Data {
+    if size == original.width { return input }
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.interpolationQuality = .high
+    ctx.draw(original, in: CGRect(x: 0, y: 0, width: size, height: size))
+    let data = NSMutableData()
+    let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+    precondition(CGImageDestinationFinalize(dest))
+    return data as Data
 }
-let tile = NSBezierPath(roundedRect: NSRect(x: 58, y: 58, width: 908, height: 908), xRadius: 204, yRadius: 204)
-color(0x1C1A2B).setFill()
-tile.fill()
-let rim = NSBezierPath(roundedRect: NSRect(x: 65, y: 65, width: 894, height: 894), xRadius: 197, yRadius: 197)
-color(0x494458).setStroke()
-rim.lineWidth = 8
-rim.stroke()
-func polygon(_ points: [(Int, Int)], _ hex: Int) {
-    let path = NSBezierPath()
-    for (index, p) in points.enumerated() {
-        let point = NSPoint(x: p.0, y: 1024 - p.1)
-        if index == 0 { path.move(to: point) } else { path.line(to: point) }
+func bytes<T: FixedWidthInteger>(_ number: T) -> Data { withUnsafeBytes(of: number) { Data($0) } }
+switch output.pathExtension {
+case "icns":
+    var items = Data()
+    for (tag, size) in [("icp4",16), ("icp5",32), ("icp6",64), ("ic07",128), ("ic08",256),
+                        ("ic09",512), ("ic10",1024), ("ic11",32), ("ic12",64), ("ic13",256), ("ic14",512)] {
+        let data = png(size)
+        items += Data(tag.utf8) + bytes(UInt32(data.count + 8).bigEndian) + data
     }
-    path.close()
-    color(hex).setFill()
-    path.fill()
-}
-// Dois painéis com a mesma inclinação e recortes nos cantos internos.
-polygon([(252,355),(494,355),(467,450),(330,450),(275,645),(390,645),(362,740),(151,740)], 0xB7A6FF)
-polygon([(523,284),(868,284),(769,634),(568,634),(595,539),(695,539),(740,379),(599,379),(497,740),(394,740)], 0xD2F36B)
-NSGraphicsContext.restoreGraphicsState()
-let png = rep.representation(using: .png, properties: [:])!
-if destination.pathExtension == "png" {
-    try png.write(to: destination)
-} else {
-    func bigEndian(_ n: Int) -> Data { withUnsafeBytes(of: UInt32(n).bigEndian) { Data($0) } }
-    var icon = Data("icns".utf8)
-    icon.append(bigEndian(png.count + 16))
-    icon.append(Data("ic10".utf8))
-    icon.append(bigEndian(png.count + 8))
-    icon.append(png)
-    try icon.write(to: destination)
+    try (Data("icns".utf8) + bytes(UInt32(items.count + 8).bigEndian) + items).write(to: output)
+case "ico":
+    let sizes = [16, 24, 32, 48, 64, 128, 256]
+    var entries = Data([0, 0, 1, 0]) + bytes(UInt16(sizes.count).littleEndian)
+    var payload = Data()
+    for size in sizes {
+        let data = png(size)
+        let dimension = UInt8(truncatingIfNeeded: size) // ICO representa 256 com um byte zero.
+        entries += Data([dimension, dimension, 0, 0, 1, 0, 32, 0])
+        entries += bytes(UInt32(data.count).littleEndian)
+        entries += bytes(UInt32(6 + 16 * sizes.count + payload.count).littleEndian)
+        payload += data
+    }
+    try (entries + payload).write(to: output)
+case "png":
+    try input.write(to: output)
+default:
+    fatalError("Use um destino .ico, .icns ou .png")
 }

@@ -2,6 +2,12 @@ import AppKit
 
 private final class SidebarContent: NSView {
     override var isFlipped: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        Identity.rail.setFill()
+        dirtyRect.fill()
+        let wash = NSRect(x: 0, y: 0, width: bounds.width, height: min(310, bounds.height))
+        NSGradient(starting: Identity.wash, ending: Identity.rail)?.draw(in: wash, angle: 90)
+    }
 }
 
 struct SessionSettings: Codable {
@@ -43,7 +49,7 @@ final class Sidebar: NSScrollView {
             body.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             stack.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 12),
             stack.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -12),
-            stack.topAnchor.constraint(equalTo: body.topAnchor, constant: 18),
+            stack.topAnchor.constraint(equalTo: body.topAnchor, constant: 12),
             stack.bottomAnchor.constraint(lessThanOrEqualTo: body.bottomAnchor, constant: -16)
         ])
         extensions?.changed = { [weak self] in self?.refresh() }
@@ -56,7 +62,7 @@ final class Sidebar: NSScrollView {
     private func heading(_ text: String) {
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: 11, weight: .bold)
-        label.textColor = Identity.muted
+        label.textColor = Identity.heading
         stack.addArrangedSubview(label)
     }
 
@@ -65,15 +71,23 @@ final class Sidebar: NSScrollView {
         let mark = NSImageView()
         mark.image = Bundle.main.url(forResource: "simbolo", withExtension: "png").flatMap(NSImage.init(contentsOf:))
         mark.imageScaling = .scaleProportionallyUpOrDown
-        mark.widthAnchor.constraint(equalToConstant: 36).isActive = true
-        mark.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        mark.widthAnchor.constraint(equalToConstant: 38).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: 38).isActive = true
         let wordmark = NSTextField(labelWithString: "IdlePanel")
         wordmark.font = .systemFont(ofSize: 21, weight: .bold)
         wordmark.textColor = Identity.ink
         let brand = NSStackView(views: [mark, wordmark])
         brand.spacing = 6
-        stack.addArrangedSubview(brand)
-        stack.setCustomSpacing(23, after: brand)
+        let plate = BrandPlate()
+        brand.translatesAutoresizingMaskIntoConstraints = false
+        plate.addSubview(brand)
+        addWide(plate)
+        NSLayoutConstraint.activate([
+            plate.heightAnchor.constraint(equalToConstant: 68),
+            brand.leadingAnchor.constraint(equalTo: plate.leadingAnchor, constant: 10),
+            brand.centerYAnchor.constraint(equalTo: plate.centerYAnchor)
+        ])
+        stack.setCustomSpacing(16, after: plate)
         heading("Sessões")
         for (index, account) in accounts.enumerated() {
             let button = SessionButton(name: account.settings.name, number: index + 1,
