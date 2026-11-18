@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<Obfuscator>
+  <Var name="InPath" value="build" />
+  <Var name="OutPath" value="protegido" />
+  <Var name="KeepPublicApi" value="true" />
+  <!-- Preferências salvas e mensagens JSON usam nomes de propriedades por reflexão. -->
+  <Var name="RenameProperties" value="false" />
+  <Var name="HideStrings" value="false" />
+  <Module file="$(InPath)/IdlePanel.exe">
+    <SkipMethod type="PainelPokeIdle.Appearance" name="DwmSetWindowAttribute" />
+  </Module>
+</Obfuscator>

@@ -1,0 +1,2 @@
+0893a1c4a76ed4b3494aa11ca64f2343fc62c0b5cfb6818edd172c1af1caca6f  IdlePanel-macOS-Apple-Silicon.dmg
+a044e5675d98d7d743d536a4d1e13b7bc295bd71bedcc7453c83443f28524cba  IdlePanel-Windows-x64-Setup.exe

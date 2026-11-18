@@ -17,6 +17,7 @@ xcrun swiftc -O -module-cache-path "$cache" -target arm64-apple-macos14.0 \
   "$source_dir"/*.swift \
   -o "$bundle/Contents/MacOS/IdlePanel"
 xcrun swift -module-cache-path "$cache" "$root/scripts/icone.swift" "$bundle/Contents/Resources/Painel.icns"
+xcrun strip -S -x "$bundle/Contents/MacOS/IdlePanel"
 codesign --force --sign - "$bundle"
 codesign --verify --strict "$bundle"
 ditto -c -k --keepParent "$bundle" "$staging/$archive"

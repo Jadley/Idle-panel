@@ -4,7 +4,7 @@ Abra duas contas do PokéIdle lado a lado na mesma janela. Cada lado guarda seu 
 
 ## Baixe o IdlePanel
 
-A versão 0.6.1 tem instaladores para Mac e Windows. Para acessar a release no repositório privado, entre no GitHub com uma conta convidada.
+A versão 0.6.2 tem instaladores para Mac e Windows. Para acessar a release no repositório privado, entre no GitHub com uma conta convidada.
 
 | Seu computador | Instalador |
 | --- | --- |
@@ -27,7 +27,7 @@ As notas da versão e o arquivo com as somas SHA-256 estão na [release do GitHu
 2. Abra **IdlePanel** e entre com uma conta em cada lado. O app usa .NET Framework 4.8 e WebView2. Se faltar o WebView2, o próprio painel oferece o download oficial da Microsoft.
 3. Para remover o app, use **Configurações → Aplicativos**. Os perfis ficam guardados para uma próxima instalação.
 
-O instalador de Windows ainda não tem assinatura de editor. A instalação e o login em um PC real aguardam validação.
+O instalador de Windows ainda não tem assinatura de editor. O fluxo de publicação testa instalação, reinstalação e remoção em uma máquina Windows do GitHub. O login no jogo e a verificação humana ainda aguardam confirmação em um PC de teste.
 
 ## Usar as duas contas
 
@@ -88,7 +88,7 @@ py -3 scripts/empacotar-windows.py
 py -3 scripts/instalador.py windows
 ```
 
-O instalador aparece em `dist/`. Os mesmos scripts funcionam no Mac com `python3`. Para executar os testes de recuperação e, em um Windows x64 com WebView2, o teste gráfico com perfis temporários, use
+O instalador aparece em `dist/`. O empacotamento restaura a versão do Obfuscar fixada no manifesto de ferramentas do projeto. Os mesmos scripts funcionam no Mac com `python3`. Para executar os testes de recuperação e, em um Windows x64 com WebView2, o teste gráfico com perfis temporários, use
 
 ```powershell
 dotnet run --project test/windows/recuperacao/Teste.csproj
@@ -100,3 +100,5 @@ dotnet run --project test/windows/webview/TesteWebView.csproj -- (Resolve-Path d
 ## Publicar uma versão
 
 Copie os dois instaladores validados de `dist/` para `downloads/vX.Y.Z/`, usando a versão dos manifests do Mac e do Windows. Na mesma pasta, escreva as mudanças em `NOTAS.md` e gere `SHA256SUMS.txt` com `shasum -a 256 *.dmg *.exe > SHA256SUMS.txt`. Ao enviar as notas para `main`, o GitHub Actions prepara um rascunho, baixa e compara os anexos e publica a release. Os nomes estáveis dos instaladores mantêm os links de download da versão mais recente.
+
+A build do Windows ofusca os nomes internos do executável próprio. A do Mac remove símbolos de depuração e símbolos locais. O código-fonte nativo, os arquivos PDB e o mapa da ofuscação ficam fora dos instaladores. HTML e JavaScript usados pela WebView continuam acessíveis a quem inspecionar o aplicativo.
