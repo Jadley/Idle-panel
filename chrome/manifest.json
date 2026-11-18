@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Painel PokéIdle",
+  "version": "0.1.0",
+  "description": "Posicione as janelas do PokéIdle e receba alertas quando o jogo perder a conexão.",
+  "minimum_chrome_version": "120",
+  "permissions": ["alarms", "notifications", "storage", "webRequest"],
+  "host_permissions": ["https://pokeidle.io/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [{
+    "matches": ["https://pokeidle.io/app*"],
+    "js": ["monitor.js"],
+    "run_at": "document_idle"
+  }],
+  "icons": {"128": "icone.png"},
+  "action": {
+    "default_title": "Painel PokéIdle",
+    "default_icon": "icone.png",
+    "default_popup": "painel.html"
+  }
+}

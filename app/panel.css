@@ -1,0 +1,126 @@
+:root {
+  color-scheme: dark;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  color: #f3f0fb;
+  background: #15131c;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+}
+
+main {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: 100vh;
+  gap: 10px;
+  padding: 10px;
+}
+
+.account {
+  display: grid;
+  grid-template-rows: 58px minmax(0, 1fr);
+  border: 1px solid #363143;
+  border-radius: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #211d2b;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.account-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #3a2d52;
+  color: #dac7ff;
+  font-weight: 700;
+}
+
+.account-icon.secondary {
+  background: #263b43;
+  color: #a1e8de;
+}
+
+.details {
+  min-width: 0;
+  flex: 1;
+}
+
+h1 {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #c5bfd0;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dot {
+  flex: none;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  background: #a49ab7;
+}
+
+[data-status="connected"] .dot { background: #71dfa9; }
+
+[data-status="login"] .dot,
+[data-status="attention"] .dot,
+[data-status="external-login"] .dot { background: #ffcd8a; }
+
+[data-status="disconnected"] .dot,
+[data-status="offline"] .dot,
+[data-status="page-error"] .dot,
+[data-status="unresponsive"] .dot { background: #ff939f; }
+
+.retry {
+  color: #c5bfd0;
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #453c55;
+  border-radius: 8px;
+  background: #2b2537;
+  color: #efe8ff;
+  font: 20px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+  cursor: pointer;
+}
+
+button:hover { background: #3b3150; }
+button:active { background: #51436a; }
+
+button:focus-visible {
+  outline: 2px solid #dac7ff;
+  outline-offset: 2px;
+}
+
+.game { background: #111521; }

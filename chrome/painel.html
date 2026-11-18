@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Painel PokéIdle</title>
+  <link rel="stylesheet" href="painel.css">
+  <script src="painel.js" defer></script>
+</head>
+<body>
+  <header><img src="icone.png" alt="" width="32" height="32"><h1>Painel PokéIdle</h1></header>
+  <p id="status" role="status">Abrindo o painel…</p>
+  <section id="actions" hidden aria-label="Ações da conta">
+    <div class="positions">
+      <button id="left" type="button">À esquerda</button>
+      <button id="right" type="button">À direita</button>
+    </div>
+    <button id="reload" type="button">Recarregar a aba</button>
+  </section>
+  <button id="open" type="button" hidden>Abrir PokéIdle</button>
+  <p id="error" role="alert" hidden></p>
+</body>
+</html>

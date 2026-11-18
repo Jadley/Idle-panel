@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Painel PokéIdle</title>
+  <link rel="stylesheet" href="panel.css">
+  <script src="panel.js" defer></script>
+</head>
+<body>
+  <main aria-label="Contas do PokéIdle">
+    <section class="account" aria-labelledby="account-one">
+      <header>
+        <div class="account-icon" aria-hidden="true">1</div>
+        <div class="details">
+          <h1 id="account-one">Conta 1</h1>
+          <div class="connection" data-status="starting">
+            <span class="dot" aria-hidden="true"></span>
+            <span class="status" role="status">Carregando…</span>
+            <span class="retry"></span>
+          </div>
+        </div>
+        <button type="button" aria-label="Recarregar a conta 1" title="Recarregar a conta 1">↻</button>
+      </header>
+      <div class="game" aria-label="Jogo da conta 1"></div>
+    </section>
+    <section class="account" aria-labelledby="account-two">
+      <header>
+        <div class="account-icon secondary" aria-hidden="true">2</div>
+        <div class="details">
+          <h1 id="account-two">Conta 2</h1>
+          <div class="connection" data-status="starting">
+            <span class="dot" aria-hidden="true"></span>
+            <span class="status" role="status">Carregando…</span>
+            <span class="retry"></span>
+          </div>
+        </div>
+        <button type="button" aria-label="Recarregar a conta 2" title="Recarregar a conta 2">↻</button>
+      </header>
+      <div class="game" aria-label="Jogo da conta 2"></div>
+    </section>
+  </main>
+</body>
+</html>

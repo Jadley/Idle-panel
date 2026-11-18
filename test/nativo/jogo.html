@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><title>Jogo local de teste</title>
+<div id="login">Login de teste</div>
+<div id="app" hidden>Jogo<div id="hud-log"></div></div>
+<div id="sessao-tomada" hidden>A sessão foi aberta em outro lugar.</div>
+<script>
+sessionStorage.loads = String(Number(sessionStorage.loads || 0) + 1);
+function message(text) {
+    const row = document.createElement('div');
+    row.textContent = text;
+    document.getElementById('hud-log').prepend(row);
+    return 'ok';
+}
+function welcome() { return message('bem-vindo, teste'); }
+function drop() { return message('conexão perdida — reconectando…'); }
+function identity() { return (localStorage.account || '') + '|' + document.cookie; }
+function enter(name) {
+    localStorage.account = name;
+    document.cookie = 'conta=' + name + '; Max-Age=3600; Path=/';
+    document.getElementById('app').hidden = false;
+    document.getElementById('login').hidden = true;
+    return welcome();
+}
+function logout() {
+    document.getElementById('app').hidden = true;
+    document.getElementById('login').hidden = false;
+    return 'ok';
+}
+if (localStorage.account) {
+    document.getElementById('app').hidden = false;
+    document.getElementById('login').hidden = true;
+    welcome();
+}
+</script>

@@ -1,0 +1,189 @@
+import AppKit
+import WebKit
+
+struct TestFailure: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+@MainActor
+final class TestApp: NSObject, NSApplicationDelegate {
+    var panel: GamePanel?
+    var alerts: [(Int, GameStatus)] = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task {
+            do {
+                try await run()
+                panel?.stop()
+                NSApp.terminate(nil)
+            } catch {
+                fputs("Teste falhou: \(error.localizedDescription)\n", stderr)
+                exit(1)
+            }
+        }
+    }
+
+    func awaitState(_ pane: AccountPane, _ target: GameStatus) async throws {
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            pane.poll()
+            if pane.status == target { return }
+            try await Task.sleep(nanoseconds: 120_000_000)
+        }
+        throw TestFailure("Esperado \(target), observado \(pane.status)")
+    }
+
+    func js(_ pane: AccountPane, _ script: String) async throws -> String {
+        let value = try await pane.webView.evaluateJavaScript(script)
+        return value as? String ?? String(describing: value)
+    }
+
+    func expect(_ condition: Bool, _ detail: String) throws {
+        if !condition { throw TestFailure(detail) }
+    }
+
+    func extMarker(_ pane: AccountPane) async throws -> String {
+        for _ in 0..<80 {
+            let marker = try await js(pane, "document.documentElement.dataset.extensao || ''")
+            if !marker.isEmpty { return marker }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        throw TestFailure("O script da extensão não rodou nesta conta")
+    }
+
+    func run() async throws {
+        let args = CommandLine.arguments
+        let ids = [UUID(uuidString: args[3])!, UUID(uuidString: args[4])!]
+        let suite = "com.jadlabs.teste." + args[3]
+        let defaults = UserDefaults(suiteName: suite)!
+        if args[1] == "limpar" {
+            defaults.removePersistentDomain(forName: suite)
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            let bootstrap = WKWebView(frame: .zero, configuration: config)
+            bootstrap.loadHTMLString("<title>Teste</title>", baseURL: nil)
+            while bootstrap.isLoading { try await Task.sleep(nanoseconds: 50_000_000) }
+            _ = try await bootstrap.evaluateJavaScript("document.title")
+            for id in ids { try await WKWebsiteDataStore.remove(forIdentifier: id) }
+            withExtendedLifetime(bootstrap) {}
+            return
+        }
+        let temp = URL(fileURLWithPath: args[5], isDirectory: true)
+        let scriptURL = Bundle.main.url(forResource: "EstadoDoJogo", withExtension: "js")!
+        let game = GamePanel(url: URL(string: args[2])!, script: try String(contentsOf: scriptURL, encoding: .utf8),
+                             stores: ids.map { WKWebsiteDataStore(forIdentifier: $0) },
+                             retryDelays: [2, 4], extensionDirectory: temp.appendingPathComponent("Extensoes"), defaults: defaults) { self.alerts.append(($0, $1)) }
+        panel = game
+        game.start()
+        let left = game.accounts[0], right = game.accounts[1]
+        game.window.contentView?.layoutSubtreeIfNeeded()
+        try expect(left.window === right.window && left.window === game.window &&
+                   left.frame.width > 0 && abs(left.frame.width - right.frame.width) <= 1 &&
+                   left.frame.maxX <= right.frame.minX, "Geometria da janela")
+        if args[1] == "gravar" {
+            try await awaitState(left, .login)
+            try await awaitState(right, .login)
+            if #available(macOS 15.4, *), let library = game.extensions as? ExtensionLibrary {
+                try await library.install(temp.appendingPathComponent("extensao.zip")) { _ in true }
+                left.manualReload()
+                right.manualReload()
+                try await awaitState(left, .login)
+                try await awaitState(right, .login)
+                let a = try await extMarker(left), b = try await extMarker(right)
+                try expect(a != b, "A extensão compartilhou o armazenamento entre contas")
+                try JSONEncoder().encode([a, b]).write(to: temp.appendingPathComponent("marcas.json"))
+            }
+            _ = try await js(left, "enter('esquerda')")
+            try expect(try await js(right, "identity()") == "|", "A segunda conta herdou a primeira sessão")
+            _ = try await js(right, "enter('direita')")
+            try await awaitState(left, .connected)
+            try await awaitState(right, .connected)
+            try expect(try await js(left, "identity()") == "esquerda|conta=esquerda", "Sessão esquerda incorreta")
+            game.sidebar.save(SessionSettings(name: "Principal"), for: 0)
+            game.sidebar.save(SessionSettings(name: "Reserva", alerts: false, reload: false), for: 1)
+            let initialVisibility = game.sidebar.isHidden
+            game.toggleSidebar()
+            try expect(initialVisibility != game.sidebar.isHidden, "Visibilidade da barra")
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+            print("Janela única e perfis isolados confirmados.")
+            return
+        }
+        try await awaitState(left, .connected)
+        try await awaitState(right, .connected)
+        try expect(try await js(left, "identity()") == "esquerda|conta=esquerda", "Sessão esquerda perdida")
+        try expect(try await js(right, "identity()") == "direita|conta=direita", "Sessão direita perdida")
+        if #available(macOS 15.4, *) {
+            let ids = try JSONDecoder().decode([String].self, from: Data(contentsOf: temp.appendingPathComponent("marcas.json")))
+            try expect(try await extMarker(left) == ids[0], "Persistência da extensão esquerda")
+            try expect(try await extMarker(right) == ids[1], "Persistência da extensão direita")
+        }
+        try expect(left.settings.name == "Principal" && right.settings.name == "Reserva", "Nomes das sessões perdidos")
+        try expect(!right.settings.alerts && !right.settings.reload, "Configurações da sessão perdidas")
+        _ = try await js(right, "drop()")
+        try await awaitState(right, .disconnected)
+        let manualLoads = try await js(right, "sessionStorage.loads")
+        try await Task.sleep(nanoseconds: 3_500_000_000)
+        try expect(try await js(right, "sessionStorage.loads") == manualLoads && alerts.isEmpty, "Opções de alerta/recarga ignoradas")
+        _ = try await js(right, "welcome()")
+        try await awaitState(right, .connected)
+        game.sidebar.save(SessionSettings(name: "Reserva"), for: 1)
+        let startLeft = Int(try await js(left, "sessionStorage.loads"))!
+        let startRight = try await js(right, "sessionStorage.loads")
+        _ = try await js(left, "drop()")
+        try await awaitState(left, .disconnected)
+        try await awaitState(left, .connected)
+        try expect(Int(try await js(left, "sessionStorage.loads")) == startLeft + 1, "Recarga automática da esquerda")
+        try expect(try await js(right, "sessionStorage.loads") == startRight, "A direita recarregou junto")
+        try expect(alerts.count == 1 && alerts[0].0 == 1 && alerts[0].1 == .disconnected, "Alerta da queda")
+
+        _ = try await js(right, "drop()")
+        try await awaitState(right, .disconnected)
+        _ = try await js(right, "welcome()")
+        try await awaitState(right, .connected)
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        try expect(try await js(right, "sessionStorage.loads") == startRight, "Recarga após reconexão do jogo")
+
+        _ = try await js(right, "drop()")
+        try await awaitState(right, .disconnected)
+        _ = try await js(right, "document.getElementById('sessao-tomada').hidden=false; 'ok'")
+        try await awaitState(right, .attention)
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        try expect(try await js(right, "sessionStorage.loads") == startRight, "Recarga durante aviso da conta")
+        _ = try await js(right, "document.getElementById('sessao-tomada').hidden=true; logout()")
+        try await awaitState(right, .login)
+        left.setOnline(false)
+        try await awaitState(left, .offline)
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        try expect(Int(try await js(left, "sessionStorage.loads")) == startLeft + 1, "Recarga sem rede")
+        left.setOnline(true)
+        try await awaitState(left, .connected)
+        try expect(try await js(right, "sessionStorage.loads") == startRight, "Recarga no login")
+        if #available(macOS 15.4, *), let ext = game.extensions, let item = ext.items.first {
+            try await ext.setEnabled(false, id: item.id)
+            for pane in game.accounts {
+                pane.manualReload()
+                try await awaitState(pane, .connected)
+                try expect(try await js(pane, "document.documentElement.dataset.extensao || ''") == "", "Extensão desativada ainda em execução")
+            }
+            try await ext.setEnabled(true, id: item.id)
+            for pane in game.accounts {
+                pane.manualReload()
+                try await awaitState(pane, .connected)
+                _ = try await extMarker(pane)
+            }
+            try ext.remove(id: item.id)
+            try expect(ext.items.isEmpty, "Remoção da extensão")
+            print("Extensão MV3 importada de ZIP, ativa nos dois lados, dados separados, restaurada e desativada.")
+        }
+        print("Sessões preservadas após reinício, alertas, recarga individual, reconexão e pausas confirmados.")
+    }
+}
+
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let delegate = TestApp()
+    app.delegate = delegate
+    withExtendedLifetime(delegate) { app.run() }
+}
