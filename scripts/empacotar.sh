@@ -7,15 +7,15 @@ source_dir="$root/nativo"
 version="$(plutil -extract CFBundleShortVersionString raw -o - "$source_dir/Info.plist")"
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
-bundle="$staging/Painel PokéIdle.app"
-archive="Painel-PokeIdle-v$version-macOS-Apple-Silicon.zip"
+bundle="$staging/Idle-panel.app"
+archive="Idle-panel-v$version-macOS-Apple-Silicon.zip"
 cache="${SWIFT_MODULECACHE_PATH:-$staging/cache}"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$destination" "$cache"
 cp "$source_dir/Info.plist" "$bundle/Contents/"
 cp "$source_dir/EstadoDoJogo.js" "$bundle/Contents/Resources/"
 xcrun swiftc -O -module-cache-path "$cache" -target arm64-apple-macos14.0 \
   "$source_dir"/*.swift \
-  -o "$bundle/Contents/MacOS/Painel"
+  -o "$bundle/Contents/MacOS/Idle-panel"
 xcrun swift -module-cache-path "$cache" "$root/scripts/icone.swift" "$bundle/Contents/Resources/Painel.icns"
 codesign --force --sign - "$bundle"
 codesign --verify --strict "$bundle"

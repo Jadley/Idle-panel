@@ -1,61 +1,87 @@
-# Painel PokéIdle para Mac e Windows
+# Idle-panel
 
-O Painel abre duas contas do PokéIdle lado a lado na mesma janela. Cada conta tem seu próprio perfil persistente. No Mac, o Painel usa o WebKit e requer Apple Silicon com macOS 14 ou posterior. No Windows, usa o Microsoft Edge WebView2.
+Abra duas contas do PokéIdle lado a lado na mesma janela. Cada lado guarda seu próprio login, avisa quando a conexão cai e pode recarregar o jogo sem interromper a outra conta.
+
+## Baixe o app
+
+Escolha o arquivo para o seu computador. Os dois pacotes já vêm compilados.
+
+| Seu computador | Download da versão 0.4.0 |
+| --- | --- |
+| Windows 10 ou 11, processador x64 (Intel ou AMD) | [Baixar para Windows](downloads/Idle-panel-v0.4.0-Windows-x64.zip?raw=true) |
+| Mac com chip Apple Silicon (M1 ou posterior), macOS 14 ou mais recente | [Baixar para Mac](downloads/Idle-panel-v0.4.0-macOS-Apple-Silicon.zip?raw=true) |
 
 ## Abrir no Windows
 
-1. Extraia todo o arquivo `Painel-PokeIdle-v0.4.0-Windows-x64.zip` para uma pasta e abra **PainelPokeIdle.exe**. A versão tem como alvo Windows 10 e 11 de 64 bits (x64), com .NET Framework 4.8 e WebView2 Evergreen. Se o runtime WebView2 estiver ausente, o Painel oferece o instalador da Microsoft.
-2. Entre uma vez em cada conta no PC e conclua a verificação do jogo quando ela aparecer. As sessões e preferências ficam em `%LOCALAPPDATA%\JadLabs\PainelPokeIdle`. Cada computador mantém seus próprios logins.
-3. A extensão **/hunt 1.0.20**, de Liang, acompanha o ZIP e é ativada para os dois perfis no primeiro uso. Com um Pokémon em campo, clique em **/hunt** acima dele. Em **Sessões e extensões**, clique na extensão para ativar, desativar ou remover. Para importar outra, selecione seu ZIP ou o arquivo `manifest.json` de uma pasta descompactada. Os efeitos na página aparecem após a próxima recarga. O painel Windows dá suporte às extensões que atuam dentro da página. [Página da /hunt](https://chromewebstore.google.com/detail/hunt-for-pokeidle/mhnplloljgchpfpcpbhmcokmnefodjnh)
+1. Baixe o ZIP para Windows na tabela acima.
+2. No **Explorador de Arquivos**, clique com o botão direito no ZIP e escolha **Extrair tudo**. Mantenha os arquivos extraídos na mesma pasta.
+3. Abra a pasta extraída e dê dois cliques em **Idle-panel.exe**.
+4. Se o app pedir o **Microsoft Edge WebView2 Runtime**, aceite abrir o instalador da Microsoft, conclua a instalação e abra **Idle-panel.exe** novamente. O app também requer o .NET Framework 4.8 ou posterior.
+5. Entre com a primeira conta à esquerda e com a segunda à direita. Se o jogo mostrar a verificação do Cloudflare, conclua-a no painel em que apareceu.
 
-Em **Sessões e extensões**, clique no nome de uma conta para editar nome, alertas e recarga. O Windows exibe os alertas pela área de notificação e respeita as configurações de notificações do sistema.
+**Validação no Windows**
+
+O pacote foi compilado e os testes da lógica de reconexão passaram. O login pelo Cloudflare e a interface ainda aguardam teste em um PC real. Depois de entrar, feche e reabra o app para conferir os dois logins. Com um Pokémon em campo, abra **/hunt** de cada lado. Por fim, clique em **↻** em uma conta e confira se a outra continua jogando.
 
 ## Abrir no Mac
 
-1. Extraia `Painel-PokeIdle-v0.4.0-macOS-Apple-Silicon.zip` e abra **Painel PokéIdle.app**. Você também pode mover o aplicativo para **Aplicativos**.
-2. Entre com uma conta diferente de cada lado e conclua a verificação do jogo quando ela aparecer. Ao atualizar da versão 0.3, o Painel reutiliza automaticamente os seus dois perfis.
-3. Ao fechar e reabrir, cada lado recupera os dados da própria sessão. O PokéIdle pode pedir um novo login se a sessão expirar.
+1. Baixe o ZIP para Mac na tabela acima e dê dois cliques nele no **Finder**.
+2. Arraste **Idle-panel.app** para **Aplicativos** e abra o app. Se estiver atualizando do **Painel PokéIdle**, encerre o app antigo com **⌘Q** antes de abrir o novo. As sessões salvas serão reutilizadas.
+3. Na primeira utilização, entre com uma conta diferente em cada lado e conclua a verificação que o jogo apresentar.
+4. Quando o macOS pedir permissão para notificações, escolha **Permitir** se quiser receber alertas de queda fora da janela.
 
-## Barra lateral no Mac
+O pacote para Mac usa assinatura local. Caso o macOS informe que não pôde verificar o desenvolvedor, confira o procedimento de primeira abertura da Apple. [Abrir apps com segurança no Mac](https://support.apple.com/pt-br/102445)
 
-Use o botão de barra lateral no título da janela. Em **Sessões**, clique em uma conta para alterar o nome, os alertas ou a recarga automática. As preferências são independentes e ficam salvas no Mac.
+## Usar as duas contas
 
-## Extensões no Mac
+- **Trocar o nome de uma conta ou ajustar os alertas.** No Windows, clique em **Sessões e extensões**. No Mac, use o botão de barra lateral no título da janela. Clique no nome da conta, ajuste as opções e salve.
+- **Recuperar uma conexão.** Com a recarga automática ligada, o app espera cerca de 30 segundos pela reconexão do jogo. Se a falha continuar, recarrega apenas o painel afetado. Sem internet, aguarda a rede voltar. Use **↻** para recarregar uma conta manualmente.
+- **Voltar a jogar depois.** Basta reabrir o Idle-panel no mesmo computador. Cada perfil conserva sua sessão enquanto ela estiver válida no jogo. O monitor de quedas funciona com o app aberto e o computador acordado.
 
-Em Macs com macOS 15.4 ou posterior, abra **Extensões → Adicionar extensão…** na barra lateral. Selecione a pasta da extensão ou um ZIP com o arquivo `manifest.json` na raiz. Confira o nome, os sites e as permissões solicitadas e clique em **Ativar nas duas**. O Painel copia o pacote e restaura as extensões ativas a cada abertura. Cada conta mantém os próprios cookies e os dados da extensão.
+## Ativar a extensão /hunt
 
-Quando quiser aplicar a mudança à partida já aberta, use ↻ em cada cabeçalho. Clique no nome da extensão na barra para desativar, remover ou abrir a ação dela em uma conta, quando disponível. A instalação aceita WebExtensions compatíveis com o WebKit. Uma extensão que dependa de APIs exclusivas do Chrome pode precisar de adaptação. Links da Chrome Web Store não são um formato de importação.
+A **/hunt for PokeIdle**, de Liang, mostra um ranking de locais de caça para o Pokémon em campo. No Windows, o pacote já inclui a versão 1.0.20 e a ativa nas duas contas na primeira abertura. [Página da extensão](https://chromewebstore.google.com/detail/hunt-for-pokeidle/mhnplloljgchpfpcpbhmcokmnefodjnh)
 
-## Quando a conexão cai
+No **macOS 15.4 ou posterior**, faça a instalação uma vez para as duas contas.
 
-O cabeçalho identifica a conta afetada, exibe a contagem até a recarga e oferece o botão ↻ para recarga manual. O Painel emite um som e envia uma notificação se o sistema permitir.
+1. Baixe a [extensão /hunt em ZIP](downloads/Hunt-for-PokeIdle-1.0.20.zip?raw=true).
+2. Na barra lateral do Idle-panel, abra **Extensões → Adicionar extensão…**. Escolha o ZIP. Se o navegador já o tiver extraído, selecione a pasta que contém `manifest.json`.
+3. Clique em **Ativar nas duas**. Recarregue cada conta com **↻** quando for conveniente para a sua partida.
+4. Com um Pokémon em campo, clique em **/hunt** acima dele. Cada conta guarda suas próprias preferências de ordenação.
 
-O Painel acompanha os avisos visíveis de desconexão do jogo, as falhas de carregamento da página e a disponibilidade da rede do computador. Ele dá ao jogo cerca de 30 segundos para se reconectar. Se a falha persistir, reabre a página daquela conta. Nas tentativas seguintes, o intervalo aumenta para 60, 120 e até 180 segundos. A outra conta continua jogando.
+<details>
+<summary><strong>Compilar ou testar a partir do código-fonte</strong></summary>
 
-Sem rede, o Painel espera. Se o jogo voltar sozinho, a recarga pendente é cancelada. A tela de login, a verificação de acesso e os avisos que pedem uma ação sua ficam disponíveis para você responder. O monitor funciona enquanto o aplicativo está aberto e o computador está acordado.
+### Obter o projeto
 
-## Gerar o ZIP
+```sh
+git clone git@github.com:Jadley/Idle-panel.git
+cd Idle-panel
+```
 
-No Mac, com as ferramentas de linha de comando do Xcode instaladas, execute na pasta do projeto
+### Mac
+
+Com as ferramentas de linha de comando do Xcode instaladas, rode na raiz do repositório
 
 ```sh
 ./scripts/empacotar.sh
 ```
 
-O ZIP aparece em `dist/`. A compilação usa o SDK do macOS e assinatura local. O código da versão Mac está em `nativo/`.
+Abra o ZIP gerado em `dist/` e siga os passos de abertura no Mac. Para testar o isolamento das sessões e a recuperação de quedas com dados fictícios, rode `python3 test/nativo/testar.py` em uma sessão gráfica do macOS.
 
-Para testar o isolamento dos perfis, a persistência entre aberturas e a recuperação de uma queda com um jogo fictício, execute `python3 test/nativo/testar.py` em uma sessão gráfica do macOS. O teste cria e remove dois perfis exclusivos.
+### Windows
 
-Para gerar o ZIP do Windows em um Mac ou PC com Python 3 e o SDK do .NET 8 ou posterior, execute na raiz
-
-```sh
-python3 scripts/empacotar-windows.py
-```
-
-No Windows também funciona com `py -3` no lugar de `python3`. O script compila `windows/PainelPokeIdle.csproj`, inclui o carregador WebView2 x64 e confere o SHA-256 da /hunt antes de montar o ZIP em `dist/`. Para usar uma cópia já baixada da extensão, passe `--hunt-zip caminho/para/Hunt-for-PokeIdle-1.0.20.zip`.
-
-O teste da lógica de reconexão roda em qualquer sistema com `dotnet run --project test/windows/recuperacao/Teste.csproj`. O teste gráfico abaixo requer Windows x64 com WebView2. Ele usa duas sessões temporárias e uma página fictícia para verificar a barra /hunt, a persistência e a recarga de uma conta.
+Com Python 3 e o SDK do .NET 8 ou posterior instalados, rode no PowerShell, na raiz do repositório
 
 ```powershell
-dotnet run --project test/windows/webview/TesteWebView.csproj -- "C:\caminho\Hunt-for-PokeIdle-1.0.20.zip"
+py -3 scripts/empacotar-windows.py
 ```
+
+O ZIP aparece em `dist/`. O mesmo script funciona no Mac com `python3`. Para executar os testes de recuperação e, em um Windows x64 com WebView2, o teste gráfico com perfis temporários, use
+
+```powershell
+dotnet run --project test/windows/recuperacao/Teste.csproj
+dotnet run --project test/windows/webview/TesteWebView.csproj -- (Resolve-Path downloads/Hunt-for-PokeIdle-1.0.20.zip).Path
+```
+
+</details>

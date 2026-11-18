@@ -14,7 +14,7 @@ internal sealed class MainWindow : Form
     private readonly AccountPane[] accounts;
     private readonly Panel sidebar = new Panel { Width = 220, Dock = DockStyle.Left, AutoScroll = true, Padding = new Padding(8) };
     private readonly FlowLayoutPanel items = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.TopDown };
-    private readonly NotifyIcon notifier = new NotifyIcon { Icon = SystemIcons.Application, Text = "Painel PokéIdle", Visible = true };
+    private readonly NotifyIcon notifier = new NotifyIcon { Icon = SystemIcons.Application, Text = "Idle-panel", Visible = true };
     private bool editing;
     private bool ready;
 
@@ -22,7 +22,7 @@ internal sealed class MainWindow : Form
     {
         this.store = store;
         catalog = new ExtensionCatalog(store);
-        Text = "Painel PokéIdle";
+        Text = "Idle-panel";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         notifier.Icon = Icon;
         StartPosition = FormStartPosition.CenterScreen;
@@ -62,7 +62,7 @@ internal sealed class MainWindow : Form
     private void Notify(string name, string message)
     {
         SystemSounds.Exclamation.Play();
-        notifier.ShowBalloonTip(5000, "PokéIdle · " + name, message, ToolTipIcon.Warning);
+        notifier.ShowBalloonTip(5000, "Idle-panel · " + name, message, ToolTipIcon.Warning);
     }
 
     private void SaveOrShowError()

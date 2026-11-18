@@ -19,8 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Sair do Painel", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.addItem(withTitle: "Painel PokéIdle", action: nil, keyEquivalent: "").submenu = appMenu
+        appMenu.addItem(withTitle: "Sair do Idle-panel", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Idle-panel", action: nil, keyEquivalent: "").submenu = appMenu
         let edit = NSMenu(title: "Editar")
         edit.addItem(withTitle: "Recortar", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copiar", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let resource = Bundle.main.url(forResource: "EstadoDoJogo", withExtension: "js"),
               let script = try? String(contentsOf: resource, encoding: .utf8) else {
             let alert = NSAlert()
-            alert.messageText = "O pacote do Painel está incompleto."
+            alert.messageText = "O pacote do Idle-panel está incompleto."
             alert.informativeText = "Extraia o aplicativo novamente do ZIP."
             alert.runModal()
             NSApp.terminate(nil)
@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSSound.beep()
             let message = UNMutableNotificationContent()
             let name = self?.panel?.accounts[number - 1].settings.name ?? "Conta \(number)"
-            message.title = "PokéIdle · " + name
+            message.title = "Idle-panel · " + name
             switch state {
             case .offline: message.body = "O Mac está sem conexão. O painel aguarda a rede voltar."
             case .login: message.body = "A sessão terminou. Entre novamente nesta conta."

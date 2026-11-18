@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>pt_BR</string>
 	<key>CFBundleDisplayName</key>
-	<string>Painel PokéIdle</string>
+	<string>Idle-panel</string>
 	<key>CFBundleExecutable</key>
-	<string>Painel</string>
+	<string>Idle-panel</string>
 	<key>CFBundleIconFile</key>
 	<string>Painel</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.jadlabs.painelpokeidle.webkit</string>
 	<key>CFBundleName</key>
-	<string>Painel PokéIdle</string>
+	<string>Idle-panel</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
