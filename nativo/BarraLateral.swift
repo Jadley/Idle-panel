@@ -1,5 +1,9 @@
 import AppKit
 
+private final class SidebarContent: NSView {
+    override var isFlipped: Bool { true }
+}
+
 struct SessionSettings: Codable {
     var name: String
     var alerts = true
@@ -18,25 +22,29 @@ final class Sidebar: NSScrollView {
         self.extensions = extensions
         self.defaults = defaults
         super.init(frame: .zero)
-        let body = NSView()
+        let body = SidebarContent()
         documentView = body
-        drawsBackground = false
+        drawsBackground = true
+        backgroundColor = Identity.rail
         hasVerticalScroller = true
         autohidesScrollers = true
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 9
+        stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
         body.translatesAutoresizingMaskIntoConstraints = false
         body.addSubview(stack)
+        let fitViewport = body.heightAnchor.constraint(equalTo: contentView.heightAnchor)
+        fitViewport.priority = .defaultLow
         NSLayoutConstraint.activate([
+            fitViewport,
             body.widthAnchor.constraint(equalTo: contentView.widthAnchor),
             body.topAnchor.constraint(equalTo: contentView.topAnchor),
             body.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             stack.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 12),
             stack.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -12),
             stack.topAnchor.constraint(equalTo: body.topAnchor, constant: 18),
-            stack.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -16)
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: body.bottomAnchor, constant: -16)
         ])
         extensions?.changed = { [weak self] in self?.refresh() }
         refresh()
@@ -47,21 +55,30 @@ final class Sidebar: NSScrollView {
 
     private func heading(_ text: String) {
         let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 12, weight: .semibold)
-        label.textColor = .secondaryLabelColor
+        label.font = .systemFont(ofSize: 11, weight: .bold)
+        label.textColor = Identity.muted
         stack.addArrangedSubview(label)
     }
 
     func refresh() {
         for view in stack.arrangedSubviews { stack.removeArrangedSubview(view); view.removeFromSuperview() }
+        let mark = NSImageView()
+        mark.image = Bundle.main.url(forResource: "simbolo", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+        mark.imageScaling = .scaleProportionallyUpOrDown
+        mark.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        let wordmark = NSTextField(labelWithString: "Idle-panel")
+        wordmark.font = .systemFont(ofSize: 21, weight: .bold)
+        wordmark.textColor = Identity.ink
+        let brand = NSStackView(views: [mark, wordmark])
+        brand.spacing = 6
+        stack.addArrangedSubview(brand)
+        stack.setCustomSpacing(23, after: brand)
         heading("Sessões")
         for (index, account) in accounts.enumerated() {
-            let button = NSButton(title: account.settings.name, target: self, action: #selector(configure(_:)))
+            let button = SessionButton(name: account.settings.name, number: index + 1,
+                                       target: self, action: #selector(configure(_:)))
             button.tag = index
-            button.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
-            button.imagePosition = .imageLeading
-            button.alignment = .left
-            button.bezelStyle = .accessoryBarAction
             button.toolTip = "Configurar " + account.settings.name
             addWide(button)
         }
@@ -69,6 +86,7 @@ final class Sidebar: NSScrollView {
         let line = NSBox()
         line.boxType = .separator
         addWide(line)
+        stack.setCustomSpacing(14, after: line)
         heading("Extensões")
         guard let extensions else {
             addNote("Disponíveis a partir do macOS 15.4.")
@@ -90,6 +108,8 @@ final class Sidebar: NSScrollView {
         }
         let add = NSButton(title: "Adicionar extensão…", target: self, action: #selector(addExtension))
         add.isEnabled = !extensions.busy
+        add.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
+        add.imagePosition = .imageLeading
         add.bezelStyle = .rounded
         addWide(add)
         if !extensions.items.isEmpty { addNote("Alterações entram em vigor nas páginas ao recarregar cada sessão.") }
@@ -102,7 +122,7 @@ final class Sidebar: NSScrollView {
     private func addNote(_ text: String) {
         let label = NSTextField(wrappingLabelWithString: text)
         label.font = .systemFont(ofSize: 11)
-        label.textColor = .secondaryLabelColor
+        label.textColor = Identity.muted
         addWide(label)
     }
 

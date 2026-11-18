@@ -6,6 +6,8 @@ import WebKit
 final class GamePanel: NSObject {
     let extensions: PanelExtensions?
     let sidebar: Sidebar
+    private let modePicker = NSPopUpButton(frame: .zero, pullsDown: false)
+    private(set) var displayMode = DisplayMode.system
     private let defaults: UserDefaults
     private var sidebarLeading: NSLayoutConstraint!
     let window: NSWindow
@@ -46,7 +48,7 @@ final class GamePanel: NSObject {
         window.title = "Idle-panel"
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: min(740, size.width), height: min(400, size.height))
-        let content = NSView()
+        let content = PanelSurface()
         window.contentView = content
         let divider = NSBox()
         divider.boxType = .separator
@@ -54,16 +56,16 @@ final class GamePanel: NSObject {
         for view in [sidebar, left, divider, right] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
-            view.topAnchor.constraint(equalTo: content.topAnchor).isActive = true
-            view.bottomAnchor.constraint(equalTo: content.bottomAnchor).isActive = true
+            view.topAnchor.constraint(equalTo: content.topAnchor, constant: view === sidebar ? 0 : 8).isActive = true
+            view.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: view === sidebar ? 0 : -8).isActive = true
         }
         NSLayoutConstraint.activate([
-            sidebar.widthAnchor.constraint(equalToConstant: 196),
-            left.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
-            left.trailingAnchor.constraint(equalTo: divider.leadingAnchor),
+            sidebar.widthAnchor.constraint(equalToConstant: 216),
+            left.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: 8),
+            left.trailingAnchor.constraint(equalTo: divider.leadingAnchor, constant: -4),
             divider.widthAnchor.constraint(equalToConstant: 1),
-            right.leadingAnchor.constraint(equalTo: divider.trailingAnchor),
-            right.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            right.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: 4),
+            right.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -8),
             right.widthAnchor.constraint(equalTo: left.widthAnchor)
         ])
         sidebarLeading = sidebar.leadingAnchor.constraint(equalTo: content.leadingAnchor)
@@ -77,13 +79,40 @@ final class GamePanel: NSObject {
         accessory.view = toggle
         accessory.layoutAttribute = .left
         window.addTitlebarAccessoryViewController(accessory)
+        modePicker.addItems(withTitles: DisplayMode.allCases.map(\.label))
+        for (item, symbol) in zip(modePicker.itemArray, ["desktopcomputer", "sun.max", "moon"]) {
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }
+        modePicker.controlSize = .small
+        modePicker.toolTip = "Aparência do painel"
+        modePicker.setAccessibilityLabel("Aparência do painel")
+        modePicker.target = self
+        modePicker.action = #selector(selectAppearance)
+        modePicker.frame.size = NSSize(width: 110, height: 24)
+        let appearanceAccessory = NSTitlebarAccessoryViewController()
+        appearanceAccessory.view = modePicker
+        appearanceAccessory.layoutAttribute = .right
+        window.addTitlebarAccessoryViewController(appearanceAccessory)
+        setAppearance(DisplayMode(rawValue: defaults.string(forKey: "aparencia") ?? "") ?? .system)
         showSidebar(defaults.object(forKey: "mostrarBarraLateral") as? Bool ?? (size.width >= 1100))
         window.center()
         window.setFrameAutosaveName("PainelPrincipal")
     }
 
+    @objc private func selectAppearance() {
+        guard DisplayMode.allCases.indices.contains(modePicker.indexOfSelectedItem) else { return }
+        setAppearance(DisplayMode.allCases[modePicker.indexOfSelectedItem])
+    }
+
+    func setAppearance(_ mode: DisplayMode) {
+        displayMode = mode
+        defaults.set(mode.rawValue, forKey: "aparencia")
+        NSApp.appearance = mode.appearance
+        modePicker.selectItem(withTitle: mode.label)
+    }
+
     private func showSidebar(_ show: Bool) {
-        sidebarLeading.constant = show ? 0 : -196
+        sidebarLeading.constant = show ? 0 : -216
         sidebar.isHidden = !show
     }
     @objc func toggleSidebar() {

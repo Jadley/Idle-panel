@@ -31,6 +31,7 @@ public sealed class Preferences
         new SessionOptions { Name = "Conta 1" }, new SessionOptions { Name = "Conta 2" }
     };
     public List<Addon> Addons { get; set; } = new List<Addon>();
+    public string Theme { get; set; } = "system";
     public bool Sidebar { get; set; } = true;
     public bool HuntImported { get; set; }
 }

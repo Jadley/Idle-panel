@@ -1,47 +1,47 @@
 import AppKit
 
-let output = URL(fileURLWithPath: CommandLine.arguments[1])
-let canvas = NSSize(width: 1024, height: 1024)
-let image = NSImage(size: canvas, flipped: false) { _ in
-    func rounded(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat,
-                 _ radius: CGFloat, _ color: UInt32) {
-        NSColor(
-            calibratedRed: CGFloat((color >> 16) & 255) / 255,
-            green: CGFloat((color >> 8) & 255) / 255,
-            blue: CGFloat(color & 255) / 255, alpha: 1
-        ).setFill()
-        NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: h),
-                     xRadius: radius, yRadius: radius).fill()
+// O mesmo desenho produz o símbolo da interface e os ícones do aplicativo.
+let destination = URL(fileURLWithPath: CommandLine.arguments[1])
+let size = 1024
+let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
+                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+func color(_ hex: Int) -> NSColor {
+    NSColor(srgbRed: CGFloat(hex >> 16) / 255, green: CGFloat((hex >> 8) & 255) / 255,
+            blue: CGFloat(hex & 255) / 255, alpha: 1)
+}
+let tile = NSBezierPath(roundedRect: NSRect(x: 58, y: 58, width: 908, height: 908), xRadius: 204, yRadius: 204)
+color(0x1C1A2B).setFill()
+tile.fill()
+let rim = NSBezierPath(roundedRect: NSRect(x: 65, y: 65, width: 894, height: 894), xRadius: 197, yRadius: 197)
+color(0x494458).setStroke()
+rim.lineWidth = 8
+rim.stroke()
+func polygon(_ points: [(Int, Int)], _ hex: Int) {
+    let path = NSBezierPath()
+    for (index, p) in points.enumerated() {
+        let point = NSPoint(x: p.0, y: 1024 - p.1)
+        if index == 0 { path.move(to: point) } else { path.line(to: point) }
     }
-
-    rounded(86, 80, 852, 852, 194, 0x101019)
-    rounded(86, 96, 852, 840, 194, 0x26213A)
-    rounded(210, 300, 282, 420, 58, 0x59447A)
-    rounded(532, 300, 282, 420, 58, 0x335765)
-    rounded(232, 322, 238, 312, 38, 0x1B1727)
-    rounded(554, 322, 238, 312, 38, 0x17252D)
-    rounded(258, 656, 36, 36, 18, 0xDCC4FF)
-    rounded(580, 656, 36, 36, 18, 0xADE9DE)
-    rounded(311, 664, 99, 20, 10, 0xBEA3DF)
-    rounded(633, 664, 99, 20, 10, 0x8FCBC2)
-    rounded(285, 419, 132, 118, 31, 0x9571C6)
-    rounded(607, 419, 132, 118, 31, 0x66B8A7)
-    return true
+    path.close()
+    color(hex).setFill()
+    path.fill()
 }
-
-guard let tiff = image.tiffRepresentation,
-      let bitmap = NSBitmapImageRep(data: tiff),
-      let png = bitmap.representation(using: .png, properties: [:]) else {
-    fatalError("Não foi possível gerar o ícone.")
+// Dois painéis com a mesma inclinação e recortes nos cantos internos.
+polygon([(252,355),(494,355),(467,450),(330,450),(275,645),(390,645),(362,740),(151,740)], 0xB7A6FF)
+polygon([(523,284),(868,284),(769,634),(568,634),(595,539),(695,539),(740,379),(599,379),(497,740),(394,740)], 0xD2F36B)
+NSGraphicsContext.restoreGraphicsState()
+let png = rep.representation(using: .png, properties: [:])!
+if destination.pathExtension == "png" {
+    try png.write(to: destination)
+} else {
+    func bigEndian(_ n: Int) -> Data { withUnsafeBytes(of: UInt32(n).bigEndian) { Data($0) } }
+    var icon = Data("icns".utf8)
+    icon.append(bigEndian(png.count + 16))
+    icon.append(Data("ic10".utf8))
+    icon.append(bigEndian(png.count + 8))
+    icon.append(png)
+    try icon.write(to: destination)
 }
-// An ic10 entry stores a 1024×1024 PNG in the macOS icon container.
-func bigEndian(_ count: Int) -> Data {
-    withUnsafeBytes(of: UInt32(count).bigEndian) { Data($0) }
-}
-
-var icon = Data("icns".utf8)
-icon.append(bigEndian(png.count + 16))
-icon.append(Data("ic10".utf8))
-icon.append(bigEndian(png.count + 8))
-icon.append(png)
-try icon.write(to: output)

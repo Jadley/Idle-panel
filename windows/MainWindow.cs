@@ -12,6 +12,11 @@ internal sealed class MainWindow : Form
     private readonly LocalStore store;
     private readonly ExtensionCatalog catalog;
     private readonly AccountPane[] accounts;
+    private readonly ToolStrip toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top, AutoSize = false, Height = 38, Padding = new Padding(8, 4, 8, 4) };
+    private readonly ToolStripDropDownButton themeMenu = new ToolStripDropDownButton { Alignment = ToolStripItemAlignment.Right, AccessibleName = "Aparência do painel" };
+    private readonly TableLayoutPanel grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(4) };
+    private readonly Panel brand = new Panel { Dock = DockStyle.Top, Height = 66 };
+    private Appearance palette;
     private readonly Panel sidebar = new Panel { Width = 220, Dock = DockStyle.Left, AutoScroll = true, Padding = new Padding(8) };
     private readonly FlowLayoutPanel items = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.TopDown };
     private readonly NotifyIcon notifier = new NotifyIcon { Icon = SystemIcons.Application, Text = "Idle-panel", Visible = true };
@@ -30,25 +35,37 @@ internal sealed class MainWindow : Form
         MinimumSize = new Size(780, 440);
         WindowState = FormWindowState.Maximized;
         Font = SystemFonts.MessageBoxFont;
-        var toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top };
+        foreach (var pair in new[] { ("system", "Sistema"), ("light", "Claro"), ("dark", "Escuro") })
+        {
+            var item = themeMenu.DropDownItems.Add(pair.Item2, null, (_, __) => SelectAppearance(pair.Item1));
+            item.Tag = pair.Item1;
+        }
+        toolbar.Items.Add(themeMenu);
         toolbar.Items.Add("☰  Sessões e extensões", null, (_, __) =>
         {
             sidebar.Visible = !sidebar.Visible;
             store.Data.Sidebar = sidebar.Visible;
             SaveOrShowError();
         });
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, CellBorderStyle = TableLayoutPanelCellBorderStyle.Single };
+
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         accounts = Enumerable.Range(0, 2).Select(i => new AccountPane(i, store, catalog, Notify, RefreshSidebar)).ToArray();
         for (int i = 0; i < accounts.Length; i++) grid.Controls.Add(accounts[i], i, 0);
+        var symbol = new PictureBox { Bounds = new Rectangle(2, 10, 40, 40), SizeMode = PictureBoxSizeMode.Zoom };
+        using (var resource = typeof(MainWindow).Assembly.GetManifestResourceStream("simbolo.png"))
+        using (var image = Image.FromStream(resource)) symbol.Image = new Bitmap(image);
+        symbol.Disposed += (_, __) => symbol.Image?.Dispose();
+        brand.Controls.Add(symbol);
+        brand.Controls.Add(new Label { Text = "Idle-panel", Font = Appearance.Wordmark, AutoSize = true, Location = new Point(47, 16) });
         sidebar.Controls.Add(items);
+        sidebar.Controls.Add(brand);
         Controls.Add(grid);
         Controls.Add(sidebar);
         Controls.Add(toolbar);
         sidebar.Visible = store.Data.Sidebar;
-        RefreshSidebar();
+        ApplyAppearance();
         notifier.DoubleClick += (_, __) => { Show(); WindowState = FormWindowState.Normal; Activate(); };
         Shown += async (_, __) =>
         {
@@ -57,6 +74,50 @@ internal sealed class MainWindow : Form
             await Task.WhenAll(accounts.Select(a => a.StartAsync()));
             if (!IsDisposed) { ready = true; RefreshSidebar(); }
         };
+    }
+
+    internal void SelectAppearance(string choice)
+    {
+        store.Data.Theme = choice;
+        SaveOrShowError();
+        ApplyAppearance();
+    }
+
+    private void ApplyAppearance()
+    {
+        if (accounts == null || IsDisposed) return;
+        palette = new Appearance(store.Data.Theme);
+        BackColor = sidebar.BackColor = grid.BackColor = toolbar.BackColor = palette.Rail;
+        ForeColor = toolbar.ForeColor = brand.ForeColor = palette.Ink;
+        toolbar.Renderer = palette.Renderer();
+        themeMenu.DropDown.BackColor = palette.Surface;
+        themeMenu.DropDown.ForeColor = palette.Ink;
+        foreach (ToolStripMenuItem item in themeMenu.DropDownItems)
+        {
+            item.Checked = (string)item.Tag == store.Data.Theme;
+            if (item.Checked) themeMenu.Text = "Aparência · " + item.Text;
+        }
+        if (themeMenu.Text.Length == 0) themeMenu.Text = "Aparência · Sistema";
+        palette.TitleBar(this);
+        foreach (var pane in accounts) pane.ApplyAppearance(palette);
+        RefreshSidebar();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        palette?.TitleBar(this);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if ((m.Msg == 0x001A || m.Msg == 0x031A || m.Msg == 0x0015) && palette != null && IsHandleCreated && !Disposing && !IsDisposed)
+            BeginInvoke(new Action(() =>
+            {
+                var next = new Appearance(store.Data.Theme);
+                if (next.Dark != palette.Dark || next.HighContrast != palette.HighContrast) ApplyAppearance();
+            }));
     }
 
     private void Notify(string name, string message)
@@ -72,13 +133,15 @@ internal sealed class MainWindow : Form
     }
     private void LabelRow(string text)
     {
-        items.Controls.Add(new Label { Text = text, Width = 185, AutoSize = false, Height = 26, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true });
+        items.Controls.Add(new Label { Text = text, Font = Appearance.Heading, ForeColor = palette.Muted, Width = 185, AutoSize = false, Height = 26, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true });
     }
-    private void ButtonRow(string text, EventHandler click, bool enabled = true)
+    private Button ButtonRow(string text, EventHandler click, bool enabled = true)
     {
         var button = new Button { Text = text, Width = 185, Height = 30, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Enabled = enabled };
+        palette.StyleButton(button);
         button.Click += click;
         items.Controls.Add(button);
+        return button;
     }
     private void RefreshSidebar()
     {
@@ -86,8 +149,15 @@ internal sealed class MainWindow : Form
         items.SuspendLayout();
         while (items.Controls.Count > 0) items.Controls[0].Dispose();
         LabelRow("Sessões");
-        foreach (var account in accounts)
-            ButtonRow(account.Options.Name + "  ⚙", (_, __) => Configure(account));
+        for (int i = 0; i < accounts.Length; i++)
+        {
+            var account = accounts[i];
+            var button = ButtonRow((i + 1).ToString("00") + "   " + account.Options.Name, (_, __) => Configure(account));
+            button.ForeColor = palette.Accent(i);
+            button.Height = 38;
+            button.Font = Appearance.Heading;
+            button.AccessibleName = "Configurar " + account.Options.Name;
+        }
         LabelRow("Extensões");
         foreach (var addon in store.Data.Addons.ToArray())
             ButtonRow((addon.Removing ? "Removendo · " : addon.Enabled ? "✓  " : "○  ") + addon.Name,
@@ -112,6 +182,12 @@ internal sealed class MainWindow : Form
         var reload = new CheckBox { Text = "Recarregar após uma queda", Checked = pane.Options.AutoReload, Bounds = new Rectangle(12, 91, 275, 22) };
         var ok = new Button { Text = "Salvar", DialogResult = DialogResult.OK, Bounds = new Rectangle(207, 126, 80, 27) };
         box.Controls.AddRange(new Control[] { new Label { Text = "Nome no painel", Location = new Point(12, 12) }, name, alerts, reload, ok });
+        box.BackColor = palette.Rail;
+        box.ForeColor = palette.Ink;
+        name.BackColor = palette.Surface;
+        name.ForeColor = palette.Ink;
+        palette.StyleButton(ok);
+        box.HandleCreated += (_, __) => palette.TitleBar(box);
         box.AcceptButton = ok;
         if (box.ShowDialog(this) != DialogResult.OK) return;
         if (name.Text.Trim().Length > 0) pane.Options.Name = name.Text.Trim();
@@ -123,7 +199,7 @@ internal sealed class MainWindow : Form
     }
     private void OpenExtensionMenu(Control button, Addon addon)
     {
-        var menu = new ContextMenuStrip();
+        var menu = new ContextMenuStrip { Renderer = palette.Renderer(), ForeColor = palette.Ink, BackColor = palette.Surface };
         if (!addon.Removing)
         {
             menu.Items.Add(addon.Enabled ? "Desativar nas duas contas" : "Ativar nas duas contas", null,

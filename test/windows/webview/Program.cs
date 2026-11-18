@@ -83,8 +83,23 @@ internal static class Program
                     }
                     await Wait(panes[i], $"localStorage.conta === '{i}' && document.cookie === 'conta={i}'");
                 }
+                if (seed)
+                {
+                    foreach (var mode in new[] { "light", "system", "dark" })
+                    {
+                        form.SelectAppearance(mode);
+                        foreach (var pane in panes) await Wait(pane, "sessionStorage.loads === '1'");
+                    }
+                }
                 if (!seed)
                 {
+                    if (store.Data.Theme != "dark") throw new Exception("O tema não foi restaurado.");
+                    foreach (var pane in panes)
+                    {
+                        var profile = pane.Controls.OfType<WebView2>().Single().CoreWebView2.Profile;
+                        if (profile.PreferredColorScheme != CoreWebView2PreferredColorScheme.Dark)
+                            throw new Exception("Tema incorreto na sessão.");
+                    }
                     var left = panes[0].Controls.OfType<WebView2>().Single();
                     await left.CoreWebView2.ExecuteScriptAsync("document.querySelector('#hud-log div').textContent='conexão perdida — reconectando'");
                     await Wait(panes[0], "sessionStorage.loads === '2'", 50);

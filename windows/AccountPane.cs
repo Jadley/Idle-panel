@@ -15,6 +15,11 @@ internal sealed class AccountPane : UserControl
 {
     private const string GameUrl = "https://pokeidle.io/app";
     private static readonly string Probe = LoadProbe();
+    private readonly TableLayoutPanel header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 48, ColumnCount = 4, Padding = new Padding(8, 0, 7, 0) };
+    private readonly Label badge = new Label { Width = 30, Height = 24, Anchor = AnchorStyles.Left, TextAlign = ContentAlignment.MiddleCenter, Font = Appearance.Digits };
+    private readonly Button reload = new Button { Text = "↻", Width = 32, Height = 27, Anchor = AnchorStyles.Right, AccessibleName = "Recarregar esta conta" };
+    private Appearance palette;
+    private string lastState = "loading";
     private readonly Label status = new Label { AutoEllipsis = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
     private readonly Label name = new Label { AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly Timer timer = new Timer { Interval = 2000 };
@@ -40,19 +45,22 @@ internal sealed class AccountPane : UserControl
         this.notify = notify;
         this.extensionsChanged = extensionsChanged;
         Dock = DockStyle.Fill;
-        var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 36, ColumnCount = 3, Padding = new Padding(6, 0, 4, 0) };
+        badge.Text = (index + 1).ToString("00");
+        name.Font = Appearance.Heading;
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         name.MaximumSize = new Size(150, 0);
-        var reload = new Button { Text = "↻", AutoSize = true, AccessibleName = "Recarregar esta conta" };
         reload.Click += async (_, __) => await LoadGameAsync();
-        header.Controls.Add(name, 0, 0);
-        header.Controls.Add(status, 1, 0);
-        header.Controls.Add(reload, 2, 0);
+        header.Controls.Add(badge, 0, 0);
+        header.Controls.Add(name, 1, 0);
+        header.Controls.Add(status, 2, 0);
+        header.Controls.Add(reload, 3, 0);
         Controls.Add(header);
         status.Text = "Carregando…";
         ApplyOptions();
+        ApplyAppearance(new Appearance(store.Data.Theme));
         timer.Tick += async (_, __) => await PollAsync();
     }
 
@@ -64,6 +72,38 @@ internal sealed class AccountPane : UserControl
     }
 
     public void ApplyOptions() { name.Text = Options.Name; }
+
+    public void ApplyAppearance(Appearance colors)
+    {
+        palette = colors;
+        BackColor = header.BackColor = colors.Surface;
+        name.ForeColor = colors.Ink;
+        badge.ForeColor = colors.Accent(index);
+        badge.BackColor = colors.Tint(index);
+        colors.StyleButton(reload);
+        PaintState();
+        if (view != null && !browserExited)
+        {
+            view.DefaultBackgroundColor = colors.Surface;
+            if (view.CoreWebView2 != null) ApplyWebAppearance();
+        }
+    }
+
+    private void ApplyWebAppearance()
+    {
+        view.CoreWebView2.Profile.PreferredColorScheme = store.Data.Theme switch {
+            "light" => CoreWebView2PreferredColorScheme.Light,
+            "dark" => CoreWebView2PreferredColorScheme.Dark,
+            _ => CoreWebView2PreferredColorScheme.Auto
+        };
+    }
+    private void PaintState()
+    {
+        status.ForeColor = lastState switch {
+            "connected" => palette.Green, "error" or "offline" or "disconnected" => palette.Red,
+            "attention" or "login" => palette.Warning, _ => palette.Muted
+        };
+    }
 
     public async Task StartAsync()
     {
@@ -80,7 +120,7 @@ internal sealed class AccountPane : UserControl
             if (browserExited || view?.CoreWebView2 == null)
             {
                 view?.Dispose();
-                var browser = new WebView2 { Dock = DockStyle.Fill };
+                var browser = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = palette.Surface };
                 view = browser;
                 Controls.Add(browser);
                 browser.BringToFront();
@@ -92,6 +132,7 @@ internal sealed class AccountPane : UserControl
                 if (IsDisposed) return;
                 browserExited = false;
                 var core = browser.CoreWebView2;
+                ApplyWebAppearance();
                 core.Settings.AreHostObjectsAllowed = false;
                 core.Settings.IsWebMessageEnabled = false;
                 bool gameNavigation = true;
@@ -157,8 +198,8 @@ internal sealed class AccountPane : UserControl
     {
         recovery.Observe(state, DateTime.UtcNow, Options.AutoReload);
         status.Text = recovery.Text;
-        status.ForeColor = state == "connected" ? Color.DarkGreen :
-            (state == "error" || state == "offline" || state == "disconnected") ? Color.Firebrick : SystemColors.ControlText;
+        lastState = state;
+        PaintState();
         if (recovery.Alert && Options.Alerts) notify(Options.Name, recovery.Text);
     }
 

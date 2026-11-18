@@ -102,6 +102,14 @@ final class TestApp: NSObject, NSApplicationDelegate {
             try expect(try await js(left, "identity()") == "esquerda|conta=esquerda", "Sessão esquerda incorreta")
             game.sidebar.save(SessionSettings(name: "Principal"), for: 0)
             game.sidebar.save(SessionSettings(name: "Reserva", alerts: false, reload: false), for: 1)
+            let leftLoads = try await js(left, "sessionStorage.loads")
+            let rightLoads = try await js(right, "sessionStorage.loads")
+            for mode in [DisplayMode.light, .system, .dark] {
+                game.setAppearance(mode)
+                try expect(game.displayMode == mode && NSApp.appearance?.name == mode.appearance?.name, "Tema aplicado")
+            }
+            try expect(try await js(left, "sessionStorage.loads") == leftLoads, "Recarga à esquerda ao trocar de tema")
+            try expect(try await js(right, "sessionStorage.loads") == rightLoads, "Recarga à direita ao trocar de tema")
             let initialVisibility = game.sidebar.isHidden
             game.toggleSidebar()
             try expect(initialVisibility != game.sidebar.isHidden, "Visibilidade da barra")
@@ -118,6 +126,7 @@ final class TestApp: NSObject, NSApplicationDelegate {
             try expect(try await extMarker(left) == ids[0], "Persistência da extensão esquerda")
             try expect(try await extMarker(right) == ids[1], "Persistência da extensão direita")
         }
+        try expect(game.displayMode == .dark && NSApp.appearance?.name == .darkAqua, "Tema perdido ao reabrir")
         try expect(left.settings.name == "Principal" && right.settings.name == "Reserva", "Nomes das sessões perdidos")
         try expect(!right.settings.alerts && !right.settings.reload, "Configurações da sessão perdidas")
         _ = try await js(right, "drop()")

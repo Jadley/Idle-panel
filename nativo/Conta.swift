@@ -64,25 +64,30 @@ final class AccountPane: NSView, WKNavigationDelegate {
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(frame: .zero)
 
+        wantsLayer = true
+        layer?.cornerRadius = 9
+        layer?.masksToBounds = true
         title.stringValue = settings.name
         title.lineBreakMode = .byTruncatingTail
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         title.font = .systemFont(ofSize: 14, weight: .semibold)
-        let icon = NSImageView(image: NSImage(systemSymbolName: "person.crop.circle.fill",
-                                               accessibilityDescription: nil)!)
-        icon.contentTintColor = number == 1 ? .systemIndigo : .systemTeal
-        icon.symbolConfiguration = .init(pointSize: 21, weight: .medium)
+        title.textColor = Identity.ink
+        let icon = NSImageView(image: Identity.badge(number))
         indicator.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
         indicator.symbolConfiguration = .init(pointSize: 7, weight: .regular)
         statusLabel.font = .systemFont(ofSize: 12)
-        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.textColor = Identity.muted
         let reloadButton = NSButton(image: NSImage(systemSymbolName: "arrow.clockwise",
                                                    accessibilityDescription: "Recarregar a conta \(number)")!,
                                     target: self, action: #selector(manualReload))
         reloadButton.bezelStyle = .accessoryBarAction
         reloadButton.toolTip = "Recarregar a conta \(number)"
         let header = NSStackView(views: [icon, title, NSView(), indicator, statusLabel, reloadButton])
-        header.spacing = 7
+        let background = PanelSurface()
+        background.fill = Identity.surface
+        background.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(background)
+        header.spacing = 8
         header.edgeInsets = .init(top: 0, left: 12, bottom: 0, right: 10)
         let line = NSBox()
         line.boxType = .separator
@@ -93,8 +98,12 @@ final class AccountPane: NSView, WKNavigationDelegate {
             view.trailingAnchor.constraint(equalTo: trailingAnchor).isActive = true
         }
         NSLayoutConstraint.activate([
+            background.topAnchor.constraint(equalTo: topAnchor),
+            background.leadingAnchor.constraint(equalTo: leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: trailingAnchor),
+            background.bottomAnchor.constraint(equalTo: header.bottomAnchor),
             header.topAnchor.constraint(equalTo: topAnchor),
-            header.heightAnchor.constraint(equalToConstant: 44),
+            header.heightAnchor.constraint(equalToConstant: 48),
             line.topAnchor.constraint(equalTo: header.bottomAnchor),
             line.heightAnchor.constraint(equalToConstant: 1),
             webView.topAnchor.constraint(equalTo: line.bottomAnchor),

@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>Idle-panel</AssemblyName>
     <Product>Idle-panel</Product>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <ApplicationIcon>Painel.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DebugType>none</DebugType>
@@ -22,6 +22,7 @@
     <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="System.Web.Extensions" />
     <InternalsVisibleTo Include="TesteWebView" />
+    <EmbeddedResource Include="../marca/simbolo.png" LogicalName="simbolo.png" />
     <EmbeddedResource Include="../nativo/EstadoDoJogo.js" LogicalName="EstadoDoJogo.js" />
   </ItemGroup>
 </Project>
