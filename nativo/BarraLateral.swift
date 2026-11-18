@@ -68,26 +68,17 @@ final class Sidebar: NSScrollView {
 
     func refresh() {
         for view in stack.arrangedSubviews { stack.removeArrangedSubview(view); view.removeFromSuperview() }
-        let mark = NSImageView()
-        mark.image = Bundle.main.url(forResource: "simbolo", withExtension: "png").flatMap(NSImage.init(contentsOf:))
-        mark.imageScaling = .scaleProportionallyUpOrDown
-        mark.widthAnchor.constraint(equalToConstant: 38).isActive = true
-        mark.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        let mark = FoldMark()
+        mark.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        mark.heightAnchor.constraint(equalToConstant: 24).isActive = true
         let wordmark = NSTextField(labelWithString: "IdlePanel")
-        wordmark.font = .systemFont(ofSize: 21, weight: .bold)
+        wordmark.font = .systemFont(ofSize: 17, weight: .semibold)
         wordmark.textColor = Identity.ink
         let brand = NSStackView(views: [mark, wordmark])
-        brand.spacing = 6
-        let plate = BrandPlate()
-        brand.translatesAutoresizingMaskIntoConstraints = false
-        plate.addSubview(brand)
-        addWide(plate)
-        NSLayoutConstraint.activate([
-            plate.heightAnchor.constraint(equalToConstant: 68),
-            brand.leadingAnchor.constraint(equalTo: plate.leadingAnchor, constant: 10),
-            brand.centerYAnchor.constraint(equalTo: plate.centerYAnchor)
-        ])
-        stack.setCustomSpacing(16, after: plate)
+        brand.spacing = 7
+        brand.edgeInsets = .init(top: 4, left: 2, bottom: 4, right: 0)
+        stack.addArrangedSubview(brand)
+        stack.setCustomSpacing(18, after: brand)
         heading("Sessões")
         for (index, account) in accounts.enumerated() {
             let button = SessionButton(name: account.settings.name, number: index + 1,

@@ -104,8 +104,13 @@ final class TestApp: NSObject, NSApplicationDelegate {
             game.sidebar.save(SessionSettings(name: "Reserva", alerts: false, reload: false), for: 1)
             let leftLoads = try await js(left, "sessionStorage.loads")
             let rightLoads = try await js(right, "sessionStorage.loads")
+            guard let picker = game.window.titlebarAccessoryViewControllers.compactMap({ $0.view as? NSPopUpButton }).first,
+                  let action = picker.action else { throw TestFailure("Seletor de aparência ausente") }
+            try expect(picker.itemTitles == DisplayMode.allCases.map(\.label), "Nomes no menu de aparência")
             for mode in [DisplayMode.light, .system, .dark] {
-                game.setAppearance(mode)
+                picker.selectItem(withTitle: mode.label)
+                picker.sendAction(action, to: picker.target)
+                try expect(picker.selectedItem?.image != nil && picker.imagePosition == .imageOnly, "Ícone do seletor")
                 try expect(game.displayMode == mode && NSApp.appearance?.name == mode.appearance?.name, "Tema aplicado")
             }
             try expect(try await js(left, "sessionStorage.loads") == leftLoads, "Recarga à esquerda ao trocar de tema")

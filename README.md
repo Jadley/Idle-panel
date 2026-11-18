@@ -42,7 +42,7 @@ O pacote para Mac usa assinatura local. Caso o macOS informe que não pôde veri
 
 ## Escolher a aparência (a partir da versão 0.5.0)
 
-No canto superior direito, abra o seletor de aparência. **Sistema** acompanha o tema do computador. **Claro** e **Escuro** mantêm o painel na aparência escolhida. A troca é imediata, mantém as duas sessões abertas e fica salva para a próxima vez. O PokéIdle controla as cores da página do jogo.
+No canto superior direito, clique no ícone de aparência. Na versão 0.5.2, o monitor indica **Sistema**, o sol indica **Claro** e a lua indica **Escuro**. **Sistema** acompanha o tema do computador. **Claro** e **Escuro** mantêm o painel na aparência escolhida. A troca é imediata, mantém as duas sessões abertas e fica salva para a próxima vez. O PokéIdle controla as cores da página do jogo.
 
 Na barra lateral e nos cabeçalhos, **01** em violeta identifica a conta da esquerda e **02** em verde-lima identifica a da direita. Os números acompanham as contas mesmo depois de você renomeá-las.
 

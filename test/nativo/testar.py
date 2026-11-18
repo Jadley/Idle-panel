@@ -39,8 +39,6 @@ with tempfile.TemporaryDirectory() as folder:
     binary.parent.mkdir(parents=True)
     assets.mkdir()
     shutil.copy(source / "EstadoDoJogo.js", assets)
-    for name in ["simbolo.png", "faixa-clara.png", "faixa-escura.png"]:
-        shutil.copy(source.parent / "marca" / name, assets)
     plist = plistlib.loads((source / "Info.plist").read_bytes())
     plist.update(CFBundleIdentifier="com.jadlabs.painelpokeidle.fixture", CFBundleExecutable="Teste",
                  CFBundleName="Teste local do Painel", NSAppTransportSecurity={"NSAllowsLocalNetworking": True})

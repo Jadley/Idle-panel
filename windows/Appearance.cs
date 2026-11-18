@@ -25,7 +25,8 @@ internal sealed class Appearance
     public Color Warning => Choose(0x835500, 0xEDC772, SystemColors.WindowText);
     public Color Accent(int n) => n == 0 ? Choose(0x554293, 0xB7A6FF, SystemColors.WindowText) : Choose(0x476110, 0xD2F36B, SystemColors.WindowText);
     public Color Tint(int n) => n == 0 ? Choose(0xE8E2FA, 0x403451, SystemColors.Window) : Choose(0xE6EDCE, 0x35402C, SystemColors.Window);
-    public static readonly Font Wordmark = new Font("Segoe UI", 15, FontStyle.Bold);
+    public static readonly Font Wordmark = new Font("Segoe UI", 12, FontStyle.Bold);
+    public static readonly Font Symbols = new Font("Segoe MDL2 Assets", 12);
     public static readonly Font Heading = new Font("Segoe UI", 9, FontStyle.Bold);
     public static readonly Font Digits = new Font("Consolas", 10, FontStyle.Bold);
 

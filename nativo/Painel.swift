@@ -86,11 +86,13 @@ final class GamePanel: NSObject {
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }
         modePicker.controlSize = .small
-        modePicker.toolTip = "Aparência do painel"
+        modePicker.bezelStyle = .accessoryBarAction
+        modePicker.imagePosition = .imageOnly
+        (modePicker.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
         modePicker.setAccessibilityLabel("Aparência do painel")
         modePicker.target = self
         modePicker.action = #selector(selectAppearance)
-        modePicker.frame.size = NSSize(width: 110, height: 24)
+        modePicker.frame.size = NSSize(width: 36, height: 24)
         let appearanceAccessory = NSTitlebarAccessoryViewController()
         appearanceAccessory.view = modePicker
         appearanceAccessory.layoutAttribute = .right
@@ -111,6 +113,8 @@ final class GamePanel: NSObject {
         defaults.set(mode.rawValue, forKey: "aparencia")
         NSApp.appearance = mode.appearance
         modePicker.selectItem(withTitle: mode.label)
+        modePicker.toolTip = "Aparência do painel · " + mode.label
+        modePicker.setAccessibilityValue(mode.label)
     }
 
     private func showSidebar(_ show: Bool) {

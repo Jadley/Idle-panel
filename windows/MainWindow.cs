@@ -14,11 +14,11 @@ internal sealed class MainWindow : Form
     private readonly ExtensionCatalog catalog;
     private readonly AccountPane[] accounts;
     private readonly ToolStrip toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top, AutoSize = false, Height = 38, Padding = new Padding(8, 4, 8, 4) };
-    private readonly ToolStripDropDownButton themeMenu = new ToolStripDropDownButton { Alignment = ToolStripItemAlignment.Right, AccessibleName = "Aparência do painel" };
+    private readonly ToolStripDropDownButton themeMenu = new ToolStripDropDownButton { Alignment = ToolStripItemAlignment.Right, ShowDropDownArrow = false,
+        AutoToolTip = false, AutoSize = false, Size = new Size(34, 28), DisplayStyle = ToolStripItemDisplayStyle.Text,
+        Font = Appearance.Symbols };
     private readonly TableLayoutPanel grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(4) };
-    private readonly Panel brand = new Panel { Dock = DockStyle.Top, Height = 68, BackgroundImageLayout = ImageLayout.Stretch };
-    private readonly Bitmap lightArt = BrandImage("faixa-clara.png");
-    private readonly Bitmap darkArt = BrandImage("faixa-escura.png");
+    private readonly Panel brand = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = Color.Transparent };
     private Appearance palette;
     private readonly Panel sidebar = new Panel { Width = 220, Dock = DockStyle.Left, AutoScroll = true, Padding = new Padding(8) };
     private readonly FlowLayoutPanel items = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.TopDown };
@@ -42,6 +42,7 @@ internal sealed class MainWindow : Form
         {
             var item = themeMenu.DropDownItems.Add(pair.Item2, null, (_, __) => SelectAppearance(pair.Item1));
             item.Tag = pair.Item1;
+            item.Font = Font;
         }
         toolbar.Items.Add(themeMenu);
         toolbar.Items.Add("☰  Sessões e extensões", null, (_, __) =>
@@ -56,12 +57,22 @@ internal sealed class MainWindow : Form
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         accounts = Enumerable.Range(0, 2).Select(i => new AccountPane(i, store, catalog, Notify, RefreshSidebar)).ToArray();
         for (int i = 0; i < accounts.Length; i++) grid.Controls.Add(accounts[i], i, 0);
-        var symbol = new PictureBox { Bounds = new Rectangle(10, 14, 40, 40), BackColor = Color.Transparent,
-            SizeMode = PictureBoxSizeMode.Zoom, Image = BrandImage("simbolo.png") };
-        symbol.Disposed += (_, __) => symbol.Image?.Dispose();
-        brand.Controls.Add(symbol);
+        brand.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            var state = g.Save();
+            float scale = brand.DeviceDpi / 96f;
+            g.ScaleTransform(scale, scale);
+            g.TranslateTransform(3, 5);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var line = new Pen(brand.ForeColor, 1.6f) { LineJoin = LineJoin.Round };
+            using var face = new SolidBrush(brand.ForeColor);
+            g.DrawPolygon(line, new[] { new PointF(2.5f, 5), new PointF(10.5f, 7.5f), new PointF(10.5f, 20), new PointF(2.5f, 17.5f) });
+            g.FillPolygon(face, new[] { new PointF(13, 7), new PointF(22, 4), new PointF(22, 17.5f), new PointF(13, 20.5f) });
+            g.Restore(state);
+        };
         brand.Controls.Add(new Label { Text = "IdlePanel", Font = Appearance.Wordmark, BackColor = Color.Transparent,
-            AutoSize = true, Location = new Point(55, 20) });
+            AutoSize = true, Location = new Point(33, 6) });
         sidebar.Paint += (_, e) =>
         {
             if (palette == null || palette.HighContrast || sidebar.ClientSize.Width < 1) return;
@@ -88,13 +99,6 @@ internal sealed class MainWindow : Form
         };
     }
 
-    private static Bitmap BrandImage(string name)
-    {
-        using var resource = typeof(MainWindow).Assembly.GetManifestResourceStream(name);
-        using var image = Image.FromStream(resource);
-        return new Bitmap(image);
-    }
-
     internal void SelectAppearance(string choice)
     {
         store.Data.Theme = choice;
@@ -108,17 +112,15 @@ internal sealed class MainWindow : Form
         palette = new Appearance(store.Data.Theme);
         BackColor = sidebar.BackColor = grid.BackColor = toolbar.BackColor = palette.Rail;
         ForeColor = toolbar.ForeColor = brand.ForeColor = palette.Ink;
-        brand.BackgroundImage = palette.HighContrast ? null : (palette.Dark ? darkArt : lightArt);
         sidebar.Invalidate(true);
         toolbar.Renderer = palette.Renderer();
         themeMenu.DropDown.BackColor = palette.Surface;
         themeMenu.DropDown.ForeColor = palette.Ink;
-        foreach (ToolStripMenuItem item in themeMenu.DropDownItems)
-        {
-            item.Checked = (string)item.Tag == store.Data.Theme;
-            if (item.Checked) themeMenu.Text = "Aparência · " + item.Text;
-        }
-        if (themeMenu.Text.Length == 0) themeMenu.Text = "Aparência · Sistema";
+        var selected = themeMenu.DropDownItems.OfType<ToolStripMenuItem>()
+            .FirstOrDefault(item => (string)item.Tag == store.Data.Theme) ?? (ToolStripMenuItem)themeMenu.DropDownItems[0];
+        foreach (ToolStripMenuItem item in themeMenu.DropDownItems) item.Checked = item == selected;
+        themeMenu.Text = (string)selected.Tag switch { "light" => "\uE706", "dark" => "\uE708", _ => "\uE7F4" };
+        themeMenu.AccessibleName = themeMenu.ToolTipText = "Aparência do painel · " + selected.Text;
         palette.TitleBar(this);
         foreach (var pane in accounts) pane.ApplyAppearance(palette);
         RefreshSidebar();
@@ -255,13 +257,7 @@ internal sealed class MainWindow : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
-        {
-            brand.BackgroundImage = null;
-            lightArt.Dispose();
-            darkArt.Dispose();
-            notifier.Dispose();
-        }
+        if (disposing) notifier.Dispose();
         base.Dispose(disposing);
     }
 }

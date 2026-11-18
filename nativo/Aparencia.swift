@@ -64,25 +64,27 @@ final class HeaderSurface: NSView {
     }
 }
 
-final class BrandPlate: NSView {
-    private static func art(_ name: String) -> NSImage? {
-        Bundle.main.url(forResource: name, withExtension: "png").flatMap(NSImage.init(contentsOf:))
-    }
-    private static let light = art("faixa-clara")
-    private static let dark = art("faixa-escura")
+final class FoldMark: NSView {
+    override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let image = dark ? Self.dark : Self.light
-        if let image, !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
-            image.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        } else {
-            Identity.surface.setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
-        }
-    }
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
+        // Duas faces em 24 pontos. O espaço central desenha a dobra.
+        Identity.ink.set()
+        let left = NSBezierPath()
+        left.move(to: .init(x: 2.5, y: 5))
+        left.line(to: .init(x: 10.5, y: 7.5))
+        left.line(to: .init(x: 10.5, y: 20))
+        left.line(to: .init(x: 2.5, y: 17.5))
+        left.close()
+        left.lineWidth = 1.6
+        left.lineJoinStyle = .round
+        left.stroke()
+        let right = NSBezierPath()
+        right.move(to: .init(x: 13, y: 7))
+        right.line(to: .init(x: 22, y: 4))
+        right.line(to: .init(x: 22, y: 17.5))
+        right.line(to: .init(x: 13, y: 20.5))
+        right.close()
+        right.fill()
     }
 }
 

@@ -85,9 +85,14 @@ internal static class Program
                 }
                 if (seed)
                 {
+                    var picker = form.Controls.OfType<ToolStrip>().Single().Items.OfType<ToolStripDropDownButton>().Single();
+                    var modes = picker.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
                     foreach (var mode in new[] { "light", "system", "dark" })
                     {
-                        form.SelectAppearance(mode);
+                        var item = modes.Single(option => (string)option.Tag == mode);
+                        item.PerformClick();
+                        if (!item.Checked || picker.ShowDropDownArrow || picker.Text.Length != 1 ||
+                            !picker.AccessibleName.Contains(item.Text)) throw new Exception("Ícone de aparência incorreto.");
                         foreach (var pane in panes) await Wait(pane, "sessionStorage.loads === '1'");
                     }
                 }
