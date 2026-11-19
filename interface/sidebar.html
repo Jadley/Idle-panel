@@ -4,135 +4,708 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-<title>Sessões e extensões</title>
+<title>Sessões e monitor</title>
 <style>
 :root {
   color-scheme: light;
   --bg:#f6f7f3; --surface:#ffffff; --ink:#20251f; --muted:#556052; --line:#d8dfd3;
-  --wash:#e8efda; --dot:#acb8a1; --focus:#647b46; --violet:#5c438f; --violet-bg:#f0eafa;
-  --leaf:#43601f; --leaf-bg:#eaf1d9; --red:#9e3641; --shadow:0 2px 4px #26361c08;
-  --radius:12px; --gap:8px;
+  --wash:#e8efda; --dot:#acb8a1; --focus:#647b46;
+  --violet:#5c438f; --violet-bg:#f0eafa;
+  --leaf:#43601f; --leaf-bg:#eaf1d9;
+  --cyan:#165e7a; --cyan-bg:#e3f4fa;
+  --amber:#8a5210; --amber-bg:#fbf0de;
+  --red:#9e3641; --red-bg:#fdecef;
+  --shadow:0 2px 4px #26361c08;
+  --radius:10px; --gap:7px;
 }
 :root[data-theme=dark] {
   color-scheme:dark;
   --bg:#202026; --surface:#2a2931; --ink:#f5f2fb; --muted:#c1bbc9; --line:#48444f;
-  --wash:#373042; --dot:#726481; --focus:#b7a6de; --violet:#cebcfd; --violet-bg:#41364f;
-  --leaf:#d2ed99; --leaf-bg:#343e30; --red:#ffa1ae; --shadow:0 2px 4px #11101632;
+  --wash:#373042; --dot:#726481; --focus:#b7a6de;
+  --violet:#cebcfd; --violet-bg:#41364f;
+  --leaf:#d2ed99; --leaf-bg:#343e30;
+  --cyan:#8de4ff; --cyan-bg:#263b47;
+  --amber:#ffd280; --amber-bg:#453827;
+  --red:#ffa1ae; --red-bg:#4a2630;
+  --shadow:0 2px 4px #11101632;
 }
 * { box-sizing:border-box }
 body { margin:0; min-height:100vh; color:var(--ink); background:var(--bg);
-  font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; overflow-wrap:anywhere }
+  font:12px/1.38 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; overflow-wrap:anywhere }
 body::before { content:""; position:fixed; inset:0; pointer-events:none; z-index:-1;
   background:radial-gradient(ellipse 120% 35% at 95% 0,var(--wash),transparent 83%),
     radial-gradient(ellipse 120% 28% at 0 100%,var(--wash),transparent 84%) }
-body::after { content:""; position:fixed; pointer-events:none; bottom:0; left:0; right:0; height:25vh; z-index:-1;
-  background-image:radial-gradient(circle,var(--dot) .8px,transparent 1px); background-size:10px 10px;
-  -webkit-mask-image:linear-gradient(transparent,#0009); mask-image:linear-gradient(transparent,#0009) }
-main { padding:0 13px 20px }
-header { padding:19px 2px 17px; display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--line); font-size:19px; font-weight:680; letter-spacing:-.7px }
-.fold { width:23px; height:20px; position:relative; display:inline-block }
-.fold::before,.fold::after { content:""; position:absolute; top:4px; width:9px; height:13px }
+main { padding:0 10px 18px }
+header { padding:11px 2px 10px; display:flex; align-items:center; justify-content:space-between; gap:6px; border-bottom:1px solid var(--line); font-size:15px; font-weight:680; letter-spacing:-.4px }
+.brand { display:flex; align-items:center; gap:7px }
+.fold { width:20px; height:17px; position:relative; display:inline-block }
+.fold::before,.fold::after { content:""; position:absolute; top:2px; width:8px; height:11.5px }
 .fold::before { left:1px; box-sizing:border-box; border:1.6px solid #B7A6FF; transform:skewY(17deg) }
-.fold::after { left:13px; background:#D2F36B; transform:skewY(-17deg) }
-:root[data-theme=light] .fold::before,:root[data-theme=light] .fold::after { outline:1px solid #20251f40 }
-@media (forced-colors:active) {
-  .fold::before,.fold::after { forced-color-adjust:none }
-  .fold::before { border-color:CanvasText }
-  .fold::after { background:CanvasText }
-}
-section { margin-top:22px }
-h2 { margin:0 1px 10px; color:var(--muted); font:650 10px/1.4 ui-monospace,Consolas,monospace; text-transform:uppercase; letter-spacing:1.25px }
-button { font:inherit; color:inherit; cursor:pointer; text-align:left }
+.fold::after { left:11px; background:#D2F36B; transform:skewY(-17deg) }
+
+button { font:inherit; color:inherit; cursor:pointer; text-align:left; background:none; border:none; padding:0 }
 button:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
-button:disabled { cursor:default; opacity:.62 }
+button:disabled { cursor:default; opacity:.55 }
+
+/* Barra de telas + Abas principais */
+.screen-bar { display:grid; grid-template-columns:repeat(4,1fr) auto; gap:4px; margin-top:9px }
+.pill { background:var(--surface); border:1px solid var(--line); border-radius:7px; padding:4px 0; text-align:center; font:650 11px ui-monospace,Consolas,monospace; color:var(--muted) }
+.pill:hover { border-color:var(--focus); color:var(--ink) }
+.pill.active { background:var(--violet-bg); border-color:var(--violet); color:var(--violet) }
+.pill.layout { padding:4px 7px; font-family:inherit; font-weight:600 }
+
+.tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:9px 0 11px; background:var(--surface); padding:3px; border-radius:9px; border:1px solid var(--line) }
+.tab { text-align:center; padding:5px 2px; border-radius:6px; font-weight:650; font-size:11px; color:var(--muted) }
+.tab:hover { color:var(--ink) }
+.tab.active { background:var(--wash); color:var(--ink); box-shadow:var(--shadow) }
+
+.sec-head { display:flex; align-items:center; justify-content:space-between; margin:12px 1px 6px }
+h2 { margin:0; color:var(--muted); font:650 9.5px/1.3 ui-monospace,Consolas,monospace; text-transform:uppercase; letter-spacing:1.1px }
+.mini-btn { background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:2px 7px; font-size:10.5px; font-weight:600; color:var(--muted) }
+.mini-btn:hover { border-color:var(--focus); color:var(--ink) }
+
 .rows { display:grid; gap:var(--gap) }
-.session { --accent:var(--violet); --tint:var(--violet-bg); position:relative; isolation:isolate; overflow:hidden;
-  background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow);
-  min-height:61px; padding:10px; display:grid; grid-template-columns:31px minmax(0,1fr) 12px; align-items:center; gap:9px }
+.card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:8px 9px; box-shadow:var(--shadow); display:grid; gap:6px }
+
+/* Cartões de sessão / combate */
+.session { --accent:var(--violet); --tint:var(--violet-bg); background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:8px 9px; display:grid; gap:6px; width:100% }
 .session[data-side="1"] { --accent:var(--leaf); --tint:var(--leaf-bg) }
-.session::before { content:""; position:absolute; inset:0; pointer-events:none; z-index:-1; opacity:0;
-  background:radial-gradient(88px circle at var(--x,50%) var(--y,50%),var(--tint),transparent);
-  transition:opacity .16s ease }
-.session:hover::before,.session:focus-visible::before { opacity:1 }
-.session:hover,.session:focus-visible { border-color:var(--accent) }
-.session:active { background:var(--tint) }
-.number { display:grid; place-items:center; height:32px; border-radius:8px; color:var(--accent); background:var(--tint); font:650 12px ui-monospace,Consolas,monospace }
-.name,.sub,.addon-name { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.name { font-size:13px; font-weight:650; letter-spacing:-.2px }
-.sub { color:var(--muted); font-size:10.5px; margin-top:2px }
-.chevron { width:6px; height:6px; border:solid var(--muted); border-width:1.4px 1.4px 0 0; transform:rotate(45deg) }
-.addon,.import,.retry { width:100%; background:var(--surface); border:1px solid var(--line); border-radius:8px; min-height:34px; padding:7px 9px; display:flex; gap:8px; align-items:center; font-size:12px; font-weight:550 }
+.session[data-side="2"] { --accent:var(--cyan); --tint:var(--cyan-bg) }
+.session[data-side="3"] { --accent:var(--amber); --tint:var(--amber-bg) }
+.session:hover { border-color:var(--accent) }
+.session-top { display:grid; grid-template-columns:26px minmax(0,1fr) auto; align-items:center; gap:7px }
+.number { display:grid; place-items:center; height:24px; border-radius:6px; color:var(--accent); background:var(--tint); font:650 10.5px ui-monospace,Consolas,monospace }
+.name,.sub { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.name { font-size:12px; font-weight:650 }
+.sub { color:var(--muted); font-size:10px }
+.gold-tag { font:650 10.5px ui-monospace,Consolas,monospace; color:var(--amber); background:var(--amber-bg); padding:2px 6px; border-radius:5px }
+
+.tele-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding-top:5px; border-top:1px dashed var(--line) }
+.metric { background:var(--bg); border-radius:6px; padding:3px 5px }
+.m-lbl { display:block; color:var(--muted); font:600 8.5px/1.1 ui-monospace,Consolas,monospace; text-transform:uppercase }
+.m-val { display:block; font:650 11px/1.3 ui-monospace,Consolas,monospace; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.m-val.hi { color:var(--accent) }
+.tele-foot { display:flex; justify-content:space-between; gap:5px; color:var(--muted); font-size:9.5px }
+.tele-foot span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+
+/* Lista de mercado / shinies / oportunidades */
+.mkt-list { display:grid; gap:5px }
+.mkt-row { background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:6px 7px; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px }
+.mkt-title { font-weight:650; font-size:11.5px; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.mkt-sub { color:var(--muted); font-size:9.5px; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.mkt-right { text-align:right; font-family:ui-monospace,Consolas,monospace }
+.mkt-price { font-weight:700; font-size:11px; color:var(--leaf); display:block }
+.mkt-price.brl { color:var(--cyan) }
+.mkt-badge { display:inline-block; font-size:9px; font-weight:700; padding:1px 5px; border-radius:4px; background:var(--leaf-bg); color:var(--leaf) }
+.mkt-badge.hot { background:var(--amber-bg); color:var(--amber) }
+.mkt-badge.shiny { background:var(--violet-bg); color:var(--violet) }
+
+/* Bolsa & Auto-Compra */
+.acc-selector { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin-bottom:6px }
+.stock-chips { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px }
+.stock-chip { background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:5px 7px; display:flex; align-items:center; justify-content:space-between; gap:5px }
+.stock-chip.low { border-color:var(--red); background:var(--red-bg) }
+.sc-info { min-width:0 }
+.sc-name { display:block; font-weight:600; font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.sc-qty { font:700 11px ui-monospace,Consolas,monospace; color:var(--ink) }
+.stock-chip.low .sc-qty { color:var(--red) }
+.buy-btn { background:var(--surface); border:1px solid var(--line); border-radius:5px; padding:3px 6px; font:650 10px ui-monospace,Consolas,monospace; color:var(--leaf); flex:none }
+.buy-btn:hover { border-color:var(--leaf); background:var(--leaf-bg) }
+
+.auto-rule { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px; display:grid; gap:5px }
+.auto-head { display:flex; align-items:center; justify-content:space-between; gap:6px; font-weight:650; font-size:11.5px }
+.auto-head label { display:flex; align-items:center; gap:6px; cursor:pointer }
+.auto-grid { display:grid; grid-template-columns:1.3fr 1fr 1fr; gap:5px }
+.field label { display:block; color:var(--muted); font-size:9px; margin-bottom:2px }
+.field input,.field select { width:100%; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:5px; padding:3px 5px; font:600 10.5px ui-monospace,Consolas,monospace }
+.save-bar { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:4px }
+.save-btn { background:var(--violet-bg); border:1px solid var(--violet); color:var(--violet); border-radius:6px; padding:5px 10px; font-weight:650; font-size:11px; text-align:center }
+.save-btn:hover { opacity:.9 }
+
+.tip-text { margin:0; color:var(--muted); font-size:10px; line-height:1.35 }
+.addon,.import,.retry { width:100%; background:var(--surface); border:1px solid var(--line); border-radius:8px; min-height:30px; padding:5px 8px; display:flex; gap:7px; align-items:center; font-size:11.5px; font-weight:550 }
 .addon:hover,.import:hover,.retry:hover { background:var(--wash); border-color:var(--focus) }
 .import { background:transparent; border-style:dashed }
-.import::before { content:"+"; font:18px/14px -apple-system,sans-serif }
+.import::before { content:"+"; font:16px/12px -apple-system,sans-serif }
 .led { width:7px; height:7px; flex:none; border-radius:50%; border:1px solid var(--muted) }
 .led.on { background:var(--leaf); border-color:var(--leaf) }
 .led.error { background:var(--red); border-color:var(--red) }
-.note { margin:9px 2px 0; color:var(--muted); font-size:11px }
 [hidden] { display:none !important }
-@media (prefers-reduced-motion:reduce) { .session::before { transition:none; background:var(--tint) } }
-@media (forced-colors:active) { body::after,.session::before { display:none } .number,.led { border:1px solid ButtonText } }
 </style>
 </head>
 <body><main>
-<header><span class="fold" aria-hidden="true"></span>IdlePanel</header>
-<section aria-labelledby="session-title"><h2 id="session-title">Sessões</h2><div class="rows" id="sessions"></div></section>
-<section aria-labelledby="extension-title"><h2 id="extension-title">Extensões</h2><div class="rows" id="extensions"></div><p class="note" id="note" hidden></p></section>
+<header>
+  <span class="brand"><span class="fold" aria-hidden="true"></span>IdlePanel</span>
+  <button type="button" class="mini-btn" id="btn-refresh-mkt" title="Atualizar dados do Market e Shinies agora">↻ Market</button>
+</header>
+
+<div class="screen-bar" id="screen-bar"></div>
+
+<nav class="tabs" aria-label="Seções do painel">
+  <button type="button" class="tab active" data-tab="market">Mercado</button>
+  <button type="button" class="tab" data-tab="bag">Bolsa/Auto</button>
+  <button type="button" class="tab" data-tab="combat">Combate</button>
+  <button type="button" class="tab" data-tab="config">Contas</button>
+</nav>
+
+<!-- ABA 1: MERCADO & SHINIES -->
+<div id="pane-market">
+  <div class="sec-head">
+    <h2>✨ Encomendas Shiny (R$ / Alta Demanda)</h2>
+  </div>
+  <div class="card" id="wishlist-box"></div>
+
+  <div class="sec-head">
+    <h2>🔥 Oportunidades &amp; Abaixo da Média</h2>
+  </div>
+  <div class="card" id="deals-box"></div>
+
+  <div class="sec-head">
+    <h2>📈 Mais Vendidos Agora (7 dias)</h2>
+  </div>
+  <div class="card" id="hot-box"></div>
+
+  <div class="sec-head">
+    <h2>💎 Shinies Caros no Market</h2>
+  </div>
+  <div class="card" id="shinies-box"></div>
+
+  <div class="sec-head">
+    <h2>⚡ Últimas Vendas Globais</h2>
+  </div>
+  <div class="card" id="sales-box"></div>
+</div>
+
+<!-- ABA 2: BOLSA & AUTO-COMPRA -->
+<div id="pane-bag" hidden>
+  <div class="sec-head"><h2>Selecionar Conta</h2></div>
+  <div class="acc-selector" id="bag-accounts"></div>
+
+  <div class="sec-head"><h2>Estoque &amp; Compra Rápida (+100)</h2></div>
+  <div class="card" id="bag-stock"></div>
+
+  <div class="sec-head"><h2>Compra Automática (Pokébola, Poção, Revive)</h2></div>
+  <div class="card" id="bag-auto"></div>
+</div>
+
+<!-- ABA 3: COMBATE & FARM -->
+<div id="pane-combat" hidden>
+  <div class="sec-head"><h2>Resumo Combinado</h2></div>
+  <div class="card" id="combat-totals"></div>
+
+  <div class="sec-head"><h2>Desempenho por Tela</h2></div>
+  <div class="rows" id="combat-sessions"></div>
+</div>
+
+<!-- ABA 4: CONTAS & EXTENSÕES -->
+<div id="pane-config" hidden>
+  <div class="sec-head"><h2>Configurar Sessões</h2></div>
+  <div class="rows" id="sessions"></div>
+
+  <div class="sec-head"><h2>Extensões</h2></div>
+  <div class="rows" id="extensions"></div>
+  <p class="tip-text" id="note" hidden></p>
+</div>
 </main>
 <script>
 "use strict";
-const sessions = document.getElementById("sessions"), extensions = document.getElementById("extensions");
-const note = document.getElementById("note"), system = matchMedia("(prefers-color-scheme: dark)");
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-let theme = "system", previous = "";
+const system = matchMedia("(prefers-color-scheme: dark)");
+const nf = new Intl.NumberFormat("pt-BR");
+const nfc = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+
+let theme = "system", currentTab = "market", selectedSide = 0, lastState = null, autoDirty = false;
+
+const fmt = v => !v || !(v > 0) ? "0" : (v >= 10000 ? nfc.format(Math.round(v)) : nf.format(Math.round(v)));
+const fmtEta = perHour => {
+  if (!(perHour > 0)) return "—";
+  const h = 1 / perHour;
+  return h < 1 ? `${Math.max(1, Math.round(h * 60))}m` : h < 99 ? `${h.toFixed(1).replace(".", ",")}h` : `${Math.round(h / 24)}d`;
+};
+
 function appearance() {
   document.documentElement.dataset.theme = theme === "system" ? (system.matches ? "dark" : "light") : theme;
 }
 system.addEventListener("change", appearance);
 appearance();
+
 function send(data) {
   if (window.webkit?.messageHandlers?.idlePanel) window.webkit.messageHandlers.idlePanel.postMessage(data);
   else if (window.chrome?.webview) window.chrome.webview.postMessage(data);
 }
-function span(cls, text) {
-  const el = document.createElement("span"); el.className = cls; el.textContent = text; return el;
+function el(tag, cls, text = "") {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text) node.textContent = text;
+  return node;
 }
-function button(cls, action, id = "") {
-  const b = document.createElement("button"); b.type = "button"; b.className = cls;
-  b.dataset.action = action; b.dataset.id = id; return b;
+
+// Alternância de abas
+document.querySelectorAll(".tab").forEach(btn => {
+  btn.addEventListener("click", () => {
+    currentTab = btn.dataset.tab;
+    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b === btn));
+    for (const id of ["market", "bag", "combat", "config"]) {
+      document.getElementById("pane-" + id).hidden = id !== currentTab;
+    }
+    autoDirty = false;
+    if (lastState) render(lastState);
+  });
+});
+
+document.getElementById("btn-refresh-mkt").addEventListener("click", () => {
+  send({ action: "refreshMarket" });
+});
+
+function pickMarketTelemetry(accounts) {
+  for (const a of accounts) {
+    const t = a.telemetry;
+    if (t && ((t.hotItems && t.hotItems.length) || (t.shinyMarket && t.shinyMarket.length) || (t.recentSales && t.recentSales.length)))
+      return t;
+  }
+  return accounts[0]?.telemetry || {};
 }
-function render(state) {
-  theme = state.theme; appearance();
-  const key = JSON.stringify([state.accounts, state.addons, state.canAdd, state.available, state.note, state.errors]);
-  if (previous === key) return;
-  previous = key;
-  const focus = document.activeElement.dataset;
-  sessions.replaceChildren(...state.accounts.map((a,i) => {
-    const b = button("session","session",String(i)); b.dataset.side = String(i);
-    b.setAttribute("aria-label", "Configurar " + a.name); b.title = "Configurar " + a.name;
-    const copy = span("copy",""); copy.append(span("name",a.name), span("sub",a.reload ? "Recarga automática" : "Recarga manual"));
-    b.append(span("number",String(i+1).padStart(2,"0")),copy,span("chevron","")); return b;
+
+function renderMarket(state) {
+  // 1. Shiny WishList (encomendas pagas em R$)
+  const wBox = document.getElementById("wishlist-box");
+  wBox.innerHTML = "";
+  const wl = state.wishlist;
+  const abertos = Array.isArray(wl?.abertos) ? wl.abertos : [];
+  const pct = Number(wl?.limites?.recompensaPct) || 50;
+  if (abertos.length) {
+    const list = el("div", "mkt-list");
+    abertos.slice(0, 6).forEach((p, idx) => {
+      const row = el("div", "mkt-row");
+      const left = el("div");
+      left.append(
+        el("span", "mkt-title", `${idx === 0 ? "👑 " : "✨ "}${p.especie}`),
+        el("span", "mkt-sub", `Nota mín. ${p.notaMinima || "—"} (${p.etapa === "ultima" ? "últ. evol." : "espécie"}) · por ${p.nick}`)
+      );
+      const right = el("div", "mkt-right");
+      const rec = Math.floor(((Number(p.valorCentavos) || 0) * pct) / 100) / 100;
+      right.append(
+        el("span", "mkt-price brl", brl.format(rec)),
+        el("span", "mkt-badge shiny", "Recompensa")
+      );
+      row.append(left, right);
+      list.append(row);
+    });
+    wBox.append(list);
+  } else {
+    wBox.append(el("p", "tip-text", "Carregando encomendas da Shiny WishList…"));
+  }
+
+  const mt = pickMarketTelemetry(state.accounts);
+
+  // 2. Oportunidades / Abaixo da Média (Flip)
+  const dBox = document.getElementById("deals-box");
+  dBox.innerHTML = "";
+  const deals = mt.dealItems || [];
+  if (deals.length) {
+    const list = el("div", "mkt-list");
+    deals.forEach(item => {
+      const row = el("div", "mkt-row");
+      const left = el("div");
+      left.append(
+        el("span", "mkt-title", item.name),
+        el("span", "mkt-sub", `Média 7d: ${fmt(item.avgGold)} · ${item.unidades} un. (${item.vendidos7d} vend.)`)
+      );
+      const right = el("div", "mkt-right");
+      right.append(
+        el("span", "mkt-price", fmt(item.minGold) + " G"),
+        el("span", "mkt-badge", `-${item.discountPct}% abaixo`)
+      );
+      row.append(left, right);
+      list.append(row);
+    });
+    dBox.append(list);
+  } else {
+    dBox.append(el("p", "tip-text", "Entre em uma conta e clique em '↻ Market' no topo para escanear itens abaixo da média de 7 dias."));
+  }
+
+  // 3. Mais Vendidos em Alta (7 dias)
+  const hBox = document.getElementById("hot-box");
+  hBox.innerHTML = "";
+  const hot = mt.hotItems || [];
+  if (hot.length) {
+    const list = el("div", "mkt-list");
+    hot.forEach(item => {
+      const row = el("div", "mkt-row");
+      const left = el("div");
+      left.append(
+        el("span", "mkt-title", item.name),
+        el("span", "mkt-sub", `${fmt(item.vendidos7d)} vendidos (7d) · ${item.anuncios} anúncios`)
+      );
+      const right = el("div", "mkt-right");
+      right.append(
+        el("span", "mkt-price", (item.minGold ? fmt(item.minGold) : fmt(item.avgGold)) + " G"),
+        el("span", "mkt-badge hot", `Méd: ${fmt(item.avgGold)}`)
+      );
+      row.append(left, right);
+      list.append(row);
+    });
+    hBox.append(list);
+  } else {
+    hBox.append(el("p", "tip-text", "Aguardando leitura do Market da conta conectada…"));
+  }
+
+  // 4. Shinies Caros à venda no Market
+  const sBox = document.getElementById("shinies-box");
+  sBox.innerHTML = "";
+  const shinies = mt.shinyMarket || [];
+  if (shinies.length) {
+    const list = el("div", "mkt-list");
+    shinies.forEach(s => {
+      const row = el("div", "mkt-row");
+      const left = el("div");
+      left.append(
+        el("span", "mkt-title", `✨ ${s.nome} Nv.${fmt(s.level)}`),
+        el("span", "mkt-sub", `Vendedor: ${s.dono}${s.nota ? ` · Nota ${s.nota.toFixed(2)}` : ""}`)
+      );
+      const right = el("div", "mkt-right");
+      right.append(
+        el("span", "mkt-price", `${fmt(s.preco)} ${s.moeda === "orb" ? "Orbs" : "G"}`),
+        el("span", "mkt-badge shiny", "À venda")
+      );
+      row.append(left, right);
+      list.append(row);
+    });
+    sBox.append(list);
+  } else {
+    sBox.append(el("p", "tip-text", "Nenhum Shiny listado ainda — clique em '↻ Market' com uma conta logada."));
+  }
+
+  // 5. Últimas Vendas Globais
+  const gBox = document.getElementById("sales-box");
+  gBox.innerHTML = "";
+  const sales = mt.recentSales || [];
+  if (sales.length) {
+    const list = el("div", "mkt-list");
+    sales.forEach(v => {
+      const row = el("div", "mkt-row");
+      const left = el("div");
+      left.append(
+        el("span", "mkt-title", (v.shiny ? "✨ " : "") + v.item),
+        el("span", "mkt-sub", `${v.vendedor} → ${v.comprador} (${v.quando})`)
+      );
+      const right = el("div", "mkt-right");
+      right.append(el("span", "mkt-price", `${fmt(v.valor)} ${v.moeda === "orb" ? "Orbs" : "G"}`));
+      row.append(left, right);
+      list.append(row);
+    });
+    gBox.append(list);
+  } else {
+    gBox.append(el("p", "tip-text", "Sem histórico global carregado ainda."));
+  }
+}
+
+function renderBag(state) {
+  if (selectedSide >= state.accounts.length) selectedSide = 0;
+  const accSel = document.getElementById("bag-accounts");
+  accSel.innerHTML = "";
+  state.accounts.forEach((a, i) => {
+    const b = el("button", "pill" + (i === selectedSide ? " active" : ""), `0${i + 1} ${a.name.slice(0, 8)}`);
+    b.type = "button";
+    b.addEventListener("click", () => {
+      selectedSide = i;
+      autoDirty = false;
+      renderBag(state);
+    });
+    accSel.append(b);
+  });
+
+  const acc = state.accounts[selectedSide];
+  if (!acc) return;
+  const t = acc.telemetry || {};
+  const opt = acc.options || {};
+
+  // Estoque atual + Botões de compra rápida (+100)
+  const sBox = document.getElementById("bag-stock");
+  sBox.innerHTML = "";
+  const head = el("div", "tele-foot");
+  head.append(
+    el("span", "", `Ouro: ${nf.format(t.gold || 0)} G`),
+    el("span", "", t.lastAutoBuy ? `Últ. auto: ${t.lastAutoBuy}` : `AutoPoção: ${t.autoPotion ? "ON" : "OFF"}`)
+  );
+  sBox.append(head);
+
+  const allStock = [
+    ...(t.balls || []).map(b => ({ ...b, kind: "ball", min: opt.MinBalls || 100 })),
+    ...(t.potions || []).map(p => ({ ...p, kind: "item", min: opt.MinPotions || 50 })),
+    ...(t.revives || []).map(r => ({ ...r, kind: "item", min: opt.MinRevives || 20 }))
+  ];
+
+  if (allStock.length) {
+    const grid = el("div", "stock-chips");
+    allStock.forEach(it => {
+      const isSelectedAuto = (it.kind === "ball" && it.id === opt.BallId) ||
+                             (it.kind === "item" && (it.id === opt.PotionId || it.id === opt.ReviveId));
+      const low = isSelectedAuto && it.qty < it.min;
+      const chip = el("div", "stock-chip" + (low ? " low" : ""));
+      const info = el("div", "sc-info");
+      info.append(
+        el("span", "sc-name", it.name),
+        el("span", "sc-qty", nf.format(it.qty))
+      );
+      const buyBtn = el("button", "buy-btn", "+100");
+      buyBtn.type = "button";
+      buyBtn.title = `Comprar 100× ${it.name} (${nf.format((it.price || 0) * 100)} ouro)`;
+      buyBtn.addEventListener("click", () => {
+        send({ action: "buy", side: selectedSide, kind: it.kind, itemId: it.id, qty: 100 });
+      });
+      chip.append(info, buyBtn);
+      grid.append(chip);
+    });
+    sBox.append(grid);
+  } else {
+    sBox.append(el("p", "tip-text", "Conecte a conta no jogo para ver suas Pokébolas, Poções e Revives e habilitar a compra rápida."));
+  }
+
+  // Formulário de Auto-Compra (só recria se o usuário não estiver editando no momento)
+  if (!autoDirty) {
+    const aBox = document.getElementById("bag-auto");
+    aBox.innerHTML = "";
+
+    const ballsList = (t.balls && t.balls.length) ? t.balls : [
+      { id: 1, name: "Poké Ball (50G)" },
+      { id: 2, name: "Great Ball (150G)" },
+      { id: 3, name: "Ultra Ball (400G)" },
+      { id: 4, name: "Premier Ball (1000G)" }
+    ];
+    const potsList = [
+      { id: 200, name: "Small Potion (50G)" },
+      { id: 201, name: "Great Potion (150G)" },
+      { id: 202, name: "Ultra Potion (400G)" },
+      { id: 203, name: "Hyper Potion (800G)" },
+      { id: 204, name: "Ultimate Potion (1500G)" }
+    ];
+    const revsList = [
+      { id: 205, name: "Revive (600G)" },
+      { id: 206, name: "Max Revive (2500G)" }
+    ];
+
+    const makeRule = (prefix, title, checked, items, selId, minVal, qtyVal) => {
+      const wrap = el("div", "auto-rule");
+      const h = el("div", "auto-head");
+      const lbl = el("label");
+      const chk = el("input");
+      chk.type = "checkbox";
+      chk.id = `${prefix}-chk`;
+      chk.checked = !!checked;
+      chk.addEventListener("change", () => { autoDirty = true; pushAutoBuy(); });
+      lbl.append(chk, el("span", "", title));
+      h.append(lbl);
+      wrap.append(h);
+
+      const g = el("div", "auto-grid");
+      const f1 = el("div", "field");
+      f1.append(el("label", "", "Item"));
+      const sel = el("select");
+      sel.id = `${prefix}-id`;
+      items.forEach(item => {
+        const o = el("option", "", item.name);
+        o.value = String(item.id);
+        if (Number(item.id) === Number(selId)) o.selected = true;
+        sel.append(o);
+      });
+      sel.addEventListener("change", () => { autoDirty = true; pushAutoBuy(); });
+      f1.append(sel);
+
+      const f2 = el("div", "field");
+      f2.append(el("label", "", "Se menor que"));
+      const inpMin = el("input");
+      inpMin.type = "number";
+      inpMin.id = `${prefix}-min`;
+      inpMin.value = String(minVal);
+      inpMin.addEventListener("input", () => { autoDirty = true; });
+      inpMin.addEventListener("change", pushAutoBuy);
+      f2.append(inpMin);
+
+      const f3 = el("div", "field");
+      f3.append(el("label", "", "Comprar +Qtd"));
+      const inpQty = el("input");
+      inpQty.type = "number";
+      inpQty.id = `${prefix}-qty`;
+      inpQty.value = String(qtyVal);
+      inpQty.addEventListener("input", () => { autoDirty = true; });
+      inpQty.addEventListener("change", pushAutoBuy);
+      f3.append(inpQty);
+
+      g.append(f1, f2, f3);
+      wrap.append(g);
+      return wrap;
+    };
+
+    aBox.append(
+      makeRule("ab-ball", "Auto-comprar Pokébolas", opt.AutoBuyBalls, ballsList, opt.BallId || 3, opt.MinBalls ?? 100, opt.BuyBallsQty ?? 200),
+      makeRule("ab-pot", "Auto-comprar Poções", opt.AutoBuyPotions, potsList, opt.PotionId || 202, opt.MinPotions ?? 50, opt.BuyPotionsQty ?? 100),
+      makeRule("ab-rev", "Auto-comprar Revives", opt.AutoBuyRevives, revsList, opt.ReviveId || 205, opt.MinRevives ?? 20, opt.BuyRevivesQty ?? 50)
+    );
+
+    const bar = el("div", "save-bar");
+    bar.append(el("span", "tip-text", "Compra sozinho no Shop do jogo quando o estoque cair."));
+    const sBtn = el("button", "save-btn", "Salvar");
+    sBtn.type = "button";
+    sBtn.addEventListener("click", () => {
+      pushAutoBuy();
+      autoDirty = false;
+    });
+    bar.append(sBtn);
+    aBox.append(bar);
+  }
+}
+
+function pushAutoBuy() {
+  const val = id => Number(document.getElementById(id)?.value) || 0;
+  const chk = id => !!document.getElementById(id)?.checked;
+  send({
+    action: "autobuy",
+    side: selectedSide,
+    autoBalls: chk("ab-ball-chk"),
+    ballId: val("ab-ball-id"),
+    minBalls: val("ab-ball-min"),
+    buyBallsQty: val("ab-ball-qty"),
+    autoPotions: chk("ab-pot-chk"),
+    potionId: val("ab-pot-id"),
+    minPotions: val("ab-pot-min"),
+    buyPotionsQty: val("ab-pot-qty"),
+    autoRevives: chk("ab-rev-chk"),
+    reviveId: val("ab-rev-id"),
+    minRevives: val("ab-rev-min"),
+    buyRevivesQty: val("ab-rev-qty")
+  });
+}
+
+function renderCombat(state) {
+  let totalXpH = 0, totalGoldH = 0, totalShinyH = 0, totalGold = 0;
+  const cSessions = document.getElementById("combat-sessions");
+  cSessions.innerHTML = "";
+
+  state.accounts.forEach((a, i) => {
+    const t = a.telemetry || {};
+    totalXpH += Number(t.xpPokemonH) || 0;
+    totalGoldH += Number(t.ouroH) || 0;
+    totalShinyH += Number(t.shinyH) || 0;
+    totalGold += Number(t.gold) || 0;
+
+    const card = el("div", "session");
+    card.dataset.side = String(i);
+    const top = el("div", "session-top");
+    const copy = el("div");
+    const pokeInfo = t.pokemon ? `${t.pokemon}${t.pokemonLevel ? " Nv." + t.pokemonLevel : ""}` : "Sem Pokémon lido";
+    copy.append(
+      el("span", "name", `${a.name}${t.trainer ? ` (${t.trainer})` : ""}`),
+      el("span", "sub", t.hunt ? `${pokeInfo} · ${t.hunt}` : pokeInfo)
+    );
+    top.append(el("span", "number", String(i + 1).padStart(2, "0")), copy, el("span", "gold-tag", `${fmt(t.gold)} G`));
+    card.append(top);
+
+    const grid = el("div", "tele-grid");
+    const m1 = el("div", "metric"); m1.append(el("span", "m-lbl", "XP/h"), el("span", "m-val hi", fmt(t.xpPokemonH)));
+    const m2 = el("div", "metric"); m2.append(el("span", "m-lbl", "Ouro/h"), el("span", "m-val", fmt(t.ouroH)));
+    const m3 = el("div", "metric"); m3.append(el("span", "m-lbl", "Shiny ETA"), el("span", "m-val", fmtEta(t.shinyH)));
+    grid.append(m1, m2, m3);
+    card.append(grid);
+
+    const foot = el("div", "tele-foot");
+    foot.append(
+      el("span", "", `Abates: ${nf.format(t.kills || 0)} (${t.escapes || 0} fugas)`),
+      el("span", "", t.bola ? `${t.bola}${t.semParar ? " · Nonstop" : ""}` : `${fmt(t.kph)}/h`)
+    );
+    card.append(foot);
+    cSessions.append(card);
+  });
+
+  const cTotals = document.getElementById("combat-totals");
+  cTotals.innerHTML = "";
+  const g = el("div", "tele-grid");
+  const b1 = el("div", "metric"); b1.append(el("span", "m-lbl", "Ouro Total"), el("span", "m-val", fmt(totalGold)));
+  const b2 = el("div", "metric"); b2.append(el("span", "m-lbl", "Farm Ouro/h"), el("span", "m-val", fmt(totalGoldH)));
+  const b3 = el("div", "metric"); b3.append(el("span", "m-lbl", "1 Shiny a cada"), el("span", "m-val", fmtEta(totalShinyH)));
+  g.append(b1, b2, b3);
+  cTotals.append(g);
+}
+
+function renderConfig(state) {
+  const sessions = document.getElementById("sessions");
+  const extensions = document.getElementById("extensions");
+  const note = document.getElementById("note");
+
+  sessions.replaceChildren(...state.accounts.map((a, i) => {
+    const b = el("button", "session");
+    b.type = "button";
+    b.dataset.side = String(i);
+    b.addEventListener("click", () => send({ action: "session", id: String(i), y: 0 }));
+    const top = el("div", "session-top");
+    const copy = el("div");
+    copy.append(
+      el("span", "name", a.name),
+      el("span", "sub", a.reload ? "Recarga automática ativada" : "Recarga manual")
+    );
+    top.append(el("span", "number", String(i + 1).padStart(2, "0")), copy, el("span", "mini-btn", "Editar"));
+    b.append(top);
+    return b;
   }));
+
   extensions.replaceChildren(...state.addons.map(a => {
-    const b = button("addon","extension",a.id); b.disabled = a.disabled; b.title = a.hint;
-    b.setAttribute("aria-label",a.name + " · " + a.hint);
-    b.append(span("led " + (a.error ? "error" : a.enabled ? "on" : ""),""),
-             span("addon-name",a.name)); return b;
+    const b = el("button", "addon");
+    b.type = "button";
+    b.disabled = a.disabled;
+    b.title = a.hint;
+    b.addEventListener("click", () => {
+      const r = b.getBoundingClientRect();
+      send({ action: "extension", id: a.id, y: Math.round(r.bottom) });
+    });
+    b.append(el("span", "led " + (a.error ? "error" : a.enabled ? "on" : "")), el("span", "name", a.name));
+    return b;
   }));
-  if (state.available) { const add = button("import","import"); add.textContent = "Adicionar extensão"; add.disabled = !state.canAdd; extensions.append(add); }
-  if (state.errors) { const b = button("retry","retry"); b.textContent = "Ver falha de extensão…"; extensions.append(b); }
-  note.hidden = !state.note; note.textContent = state.note;
-  if (focus.action) [...document.querySelectorAll("button")].find(b => b.dataset.action === focus.action && b.dataset.id === focus.id)?.focus({preventScroll:true});
+  if (state.available) {
+    const add = el("button", "import", "Adicionar extensão");
+    add.type = "button";
+    add.disabled = !state.canAdd;
+    add.addEventListener("click", () => send({ action: "import", id: "", y: 0 }));
+    extensions.append(add);
+  }
+  if (state.errors) {
+    const b = el("button", "retry", "Ver falha de extensão…");
+    b.type = "button";
+    b.addEventListener("click", () => send({ action: "retry", id: "", y: 0 }));
+    extensions.append(b);
+  }
+  note.hidden = !state.note;
+  note.textContent = state.note;
 }
-sessions.addEventListener("pointermove", e => {
-  const b = e.target.closest(".session"); if (!b || reduced.matches) return;
-  const r = b.getBoundingClientRect(); b.style.setProperty("--x", (e.clientX-r.left)+"px"); b.style.setProperty("--y",(e.clientY-r.top)+"px");
-});
-document.addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b || b.disabled) return;
-  const r = b.getBoundingClientRect();
-  send({action:b.dataset.action,id:b.dataset.id,y:Math.round(r.bottom)});
-});
+
+function render(state) {
+  lastState = state;
+  theme = state.theme;
+  appearance();
+
+  // Barra de seleção de telas (1 a 4 + Grade/Colunas)
+  const sc = state.screenCount || state.accounts.length || 2;
+  const screenBar = document.getElementById("screen-bar");
+  const btns = [1, 2, 3, 4].map(n => {
+    const b = el("button", "pill" + (n === sc ? " active" : ""), n + (n === 1 ? " tela" : " telas"));
+    b.type = "button";
+    b.addEventListener("click", () => send({ action: "screens", id: String(n), y: 0 }));
+    return b;
+  });
+  if (sc >= 3) {
+    const lb = el("button", "pill layout", state.layoutMode === "cols" ? "▥" : "⊞ 2×2");
+    lb.type = "button";
+    lb.title = state.layoutMode === "cols" ? "Mudar para Grade 2×2" : "Mudar para Colunas";
+    lb.addEventListener("click", () => send({ action: "layout", id: "", y: 0 }));
+    btns.push(lb);
+  }
+  screenBar.replaceChildren(...btns);
+
+  renderMarket(state);
+  renderBag(state);
+  renderCombat(state);
+  renderConfig(state);
+}
+
 window.chrome?.webview?.addEventListener("message", e => render(e.data));
-send({action:"ready",id:"",y:0});
+send({ action: "ready", id: "", y: 0 });
 </script></body></html>

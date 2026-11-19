@@ -22,8 +22,18 @@ internal sealed class Appearance
     public Color Green => Choose(0x326440, 0x9CD4AC, SystemColors.WindowText);
     public Color Red => Choose(0xA4323D, 0xFFA0A5, SystemColors.WindowText);
     public Color Warning => Choose(0x835500, 0xEDC772, SystemColors.WindowText);
-    public Color Accent(int n) => n == 0 ? Choose(0x5C438F, 0xCEBCFD, SystemColors.WindowText) : Choose(0x43601F, 0xD2ED99, SystemColors.WindowText);
-    public Color Tint(int n) => n == 0 ? Choose(0xF0EAFA, 0x41364F, SystemColors.Window) : Choose(0xEAF1D9, 0x343E30, SystemColors.Window);
+    public Color Accent(int n) => (n % 4) switch {
+        0 => Choose(0x5C438F, 0xCEBCFD, SystemColors.WindowText), // 01 Violeta
+        1 => Choose(0x43601F, 0xD2ED99, SystemColors.WindowText), // 02 Verde-lima
+        2 => Choose(0x165E7A, 0x8DE4FF, SystemColors.WindowText), // 03 Ciano
+        _ => Choose(0x8A5210, 0xFFD280, SystemColors.WindowText)  // 04 Âmbar
+    };
+    public Color Tint(int n) => (n % 4) switch {
+        0 => Choose(0xF0EAFA, 0x41364F, SystemColors.Window),
+        1 => Choose(0xEAF1D9, 0x343E30, SystemColors.Window),
+        2 => Choose(0xE3F4FA, 0x263B47, SystemColors.Window),
+        _ => Choose(0xFBF0DE, 0x453827, SystemColors.Window)
+    };
     public static readonly Font Symbols = new Font("Segoe MDL2 Assets", 12);
     public static readonly Font Heading = new Font("Segoe UI", 9, FontStyle.Bold);
     public static readonly Font Digits = new Font("Consolas", 10, FontStyle.Bold);

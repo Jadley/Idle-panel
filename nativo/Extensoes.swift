@@ -198,13 +198,13 @@ final class ExtensionLibrary: PanelExtensions {
                         let hosts = ext.allRequestedMatchPatterns.union(ext.requestedPermissionMatchPatterns).map(\.string).sorted()
                         let perms = ext.requestedPermissions.map(\.rawValue).sorted()
                         let alert = NSAlert()
-                        alert.messageText = "Ativar \(ext.displayName ?? "extensão") nas duas contas?"
+                        alert.messageText = "Ativar \(ext.displayName ?? "extensão") em todas as contas?"
                         var lines = ["O Painel usará uma cópia local da extensão."]
                         if !hosts.isEmpty { lines.append("Acesso às páginas: " + hosts.joined(separator: ", ")) }
                         if !perms.isEmpty { lines.append("Permissões: " + perms.joined(separator: ", ")) }
                         if let issue = ext.errors.first { lines.append("Aviso do WebKit: " + issue.localizedDescription) }
                         alert.informativeText = lines.joined(separator: "\n\n")
-                        alert.addButton(withTitle: "Ativar nas duas")
+                        alert.addButton(withTitle: "Ativar em todas")
                         alert.addButton(withTitle: "Cancelar")
                         return alert.runModal() == .alertFirstButtonReturn
                     }

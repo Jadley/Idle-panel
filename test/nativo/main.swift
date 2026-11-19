@@ -103,7 +103,7 @@ final class TestApp: NSObject, NSApplicationDelegate {
                 try JSONEncoder().encode([a, b]).write(to: temp.appendingPathComponent("marcas.json"))
             }
             try await sidebarShows(game, "document.querySelectorAll('.session').length === 2")
-            _ = try await game.sidebar.evaluateJavaScript("document.querySelector('.session').click()")
+            _ = try await game.sidebar.evaluateJavaScript("document.querySelector('[data-tab=\"config\"]').click(); document.querySelector('#sessions .session').click()")
             for _ in 0..<50 where game.window.attachedSheet == nil { try await Task.sleep(nanoseconds: 50_000_000) }
             guard let sheet = game.window.attachedSheet else { throw TestFailure("O cartão não abriu as configurações") }
             game.window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
@@ -115,7 +115,7 @@ final class TestApp: NSObject, NSApplicationDelegate {
             try expect(try await js(left, "identity()") == "esquerda|conta=esquerda", "Sessão esquerda incorreta")
             game.sidebar.save(SessionSettings(name: "Principal"), for: 0)
             game.sidebar.save(SessionSettings(name: "Reserva", alerts: false, reload: false), for: 1)
-            try await sidebarShows(game, "document.querySelectorAll('.name')[1].textContent === 'Reserva' && document.querySelectorAll('.sub')[1].textContent === 'Recarga manual'")
+            try await sidebarShows(game, "document.querySelectorAll('#sessions .name')[1].textContent === 'Reserva' && document.querySelectorAll('#sessions .sub')[1].textContent.includes('Recarga manual')")
             let leftLoads = try await js(left, "sessionStorage.loads")
             let rightLoads = try await js(right, "sessionStorage.loads")
             guard let picker = game.window.titlebarAccessoryViewControllers.compactMap({ $0.view as? NSPopUpButton }).first,

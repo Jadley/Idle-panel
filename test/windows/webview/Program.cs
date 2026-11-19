@@ -93,7 +93,7 @@ internal static class Program
                         item.PerformClick();
                         if (!item.Checked || picker.ShowDropDownArrow || picker.Text.Length != 1 ||
                             !picker.AccessibleName.Contains(item.Text)) throw new Exception("Ícone de aparência incorreto.");
-                        if (mode != "system") await WaitSidebar(form, $"document.documentElement.dataset.theme === '{mode}' && document.querySelectorAll('.session').length === 2 && !!document.querySelector('.addon')");
+                        if (mode != "system") await WaitSidebar(form, $"document.documentElement.dataset.theme === '{mode}' && document.querySelectorAll('#sessions .session').length === 2 && !!document.querySelector('.addon')");
                         foreach (var pane in panes) await Wait(pane, "sessionStorage.loads === '1'");
                     }
                 }
@@ -113,7 +113,7 @@ internal static class Program
                 }
             }
             catch (Exception e) { failure = e; }
-            finally { form.Close(); }
+            finally { form.ForceExit(); }
         };
         Application.Run(form);
         if (failure != null) throw failure;
