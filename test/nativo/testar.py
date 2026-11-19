@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as folder:
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{server.server_port}/app"
-        ids = [str(uuid.uuid4()) for _ in range(2)]
+        ids = [str(uuid.uuid4()) for _ in range(4)]
         def run(phase):
             subprocess.run([binary, phase, url, *ids, temp], timeout=85, check=True)
         try:

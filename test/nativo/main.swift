@@ -24,14 +24,14 @@ final class TestApp: NSObject, NSApplicationDelegate {
         }
     }
 
-    func awaitState(_ pane: AccountPane, _ target: GameStatus) async throws {
+    func awaitState(_ pane: AccountPane, _ target: GameStatus, line: UInt = #line) async throws {
         let deadline = Date().addingTimeInterval(15)
         while Date() < deadline {
             pane.poll()
             if pane.status == target { return }
             try await Task.sleep(nanoseconds: 120_000_000)
         }
-        throw TestFailure("Esperado \(target), observado \(pane.status)")
+        throw TestFailure("Linha \(line), \(pane.settings.name): esperado \(target), observado \(pane.status)")
     }
 
     func js(_ pane: AccountPane, _ script: String) async throws -> String {
@@ -57,12 +57,12 @@ final class TestApp: NSObject, NSApplicationDelegate {
             if (try? await panel.sidebar.evaluateJavaScript(condition)) as? Bool == true { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        throw TestFailure("Barra lateral: " + condition)
+        throw TestFailure("Barra lateral: \(condition)")
     }
 
     func run() async throws {
         let args = CommandLine.arguments
-        let ids = [UUID(uuidString: args[3])!, UUID(uuidString: args[4])!]
+        let ids = args[3..<7].map { UUID(uuidString: $0)! }
         let suite = "com.jadlabs.teste." + args[3]
         let defaults = UserDefaults(suiteName: suite)!
         if args[1] == "limpar" {
@@ -77,8 +77,12 @@ final class TestApp: NSObject, NSApplicationDelegate {
             withExtendedLifetime(bootstrap) {}
             return
         }
-        let temp = URL(fileURLWithPath: args[5], isDirectory: true)
+        let temp = URL(fileURLWithPath: args[7], isDirectory: true)
         let scriptURL = Bundle.main.url(forResource: "EstadoDoJogo", withExtension: "js")!
+        if args[1] == "gravar" {
+            let oldSettings = Data(#"{"name":"Conta anterior","alerts":false,"reload":true}"#.utf8)
+            defaults.set(oldSettings, forKey: "sessao.0")
+        }
         let game = GamePanel(url: URL(string: args[2])!, script: try String(contentsOf: scriptURL, encoding: .utf8),
                              stores: ids.map { WKWebsiteDataStore(forIdentifier: $0) },
                              retryDelays: [2, 4], extensionDirectory: temp.appendingPathComponent("Extensoes"), defaults: defaults) { self.alerts.append(($0, $1)) }
@@ -90,6 +94,8 @@ final class TestApp: NSObject, NSApplicationDelegate {
                    left.frame.width > 0 && abs(left.frame.width - right.frame.width) <= 1 &&
                    left.frame.maxX <= right.frame.minX, "Geometria da janela")
         if args[1] == "gravar" {
+            try expect(left.settings.name == "Conta anterior" && !left.settings.alerts &&
+                       left.settings.reload && !left.settings.autoBuyBalls, "Preferências da versão 0.6.2 perdidas")
             try await awaitState(left, .login)
             try await awaitState(right, .login)
             if #available(macOS 15.4, *), let library = game.extensions as? ExtensionLibrary {
@@ -102,7 +108,7 @@ final class TestApp: NSObject, NSApplicationDelegate {
                 try expect(a != b, "A extensão compartilhou o armazenamento entre contas")
                 try JSONEncoder().encode([a, b]).write(to: temp.appendingPathComponent("marcas.json"))
             }
-            try await sidebarShows(game, "document.querySelectorAll('.session').length === 2")
+            try await sidebarShows(game, "document.querySelectorAll('#sessions .session').length === 2")
             _ = try await game.sidebar.evaluateJavaScript("document.querySelector('[data-tab=\"config\"]').click(); document.querySelector('#sessions .session').click()")
             for _ in 0..<50 where game.window.attachedSheet == nil { try await Task.sleep(nanoseconds: 50_000_000) }
             guard let sheet = game.window.attachedSheet else { throw TestFailure("O cartão não abriu as configurações") }
@@ -130,6 +136,26 @@ final class TestApp: NSObject, NSApplicationDelegate {
             }
             try expect(try await js(left, "sessionStorage.loads") == leftLoads, "Recarga à esquerda ao trocar de tema")
             try expect(try await js(right, "sessionStorage.loads") == rightLoads, "Recarga à direita ao trocar de tema")
+            _ = try await game.sidebar.evaluateJavaScript("document.querySelectorAll('#screen-bar .pill')[3].click()")
+            try await sidebarShows(game, "document.querySelectorAll('#sessions .session').length === 4")
+            game.window.contentView?.layoutSubtreeIfNeeded()
+            let third = game.accounts[2], fourth = game.accounts[3]
+            try expect(!third.isHidden && !fourth.isHidden && abs(left.frame.minX - third.frame.minX) <= 1 &&
+                       abs(left.frame.minY - third.frame.minY) > 1, "Grade de quatro telas")
+            for (pane, name) in [(third, "terceira"), (fourth, "quarta")] {
+                try await awaitState(pane, .login)
+                try expect(try await js(pane, "identity()") == "|", "Perfil adicional herdou outra conta")
+                _ = try await js(pane, "enter('\(name)')")
+            }
+            try expect(try await js(third, "identity()") == "terceira|conta=terceira", "Perfis adicionais misturados")
+            game.toggleLayoutMode()
+            game.window.contentView?.layoutSubtreeIfNeeded()
+            try expect(game.layoutMode == "cols" && right.frame.maxX <= third.frame.minX &&
+                       third.frame.maxX <= fourth.frame.minX, "Quatro colunas")
+            game.toggleLayoutMode()
+            game.setScreenCount(2)
+            try expect(third.isHidden && fourth.isHidden, "Retorno a duas telas")
+            print("Migração da 0.6.2, quatro perfis, grade e colunas confirmados.")
             let initialVisibility = game.sidebar.isHidden
             game.toggleSidebar()
             try expect(initialVisibility != game.sidebar.isHidden, "Visibilidade da barra")
@@ -189,6 +215,11 @@ final class TestApp: NSObject, NSApplicationDelegate {
         try await awaitState(left, .connected)
         try expect(try await js(right, "sessionStorage.loads") == startRight, "Recarga no login")
         if #available(macOS 15.4, *), let ext = game.extensions, let item = ext.items.first {
+            game.setScreenCount(4)
+            for (pane, name) in zip(game.accounts.suffix(2), ["terceira", "quarta"]) {
+                try await awaitState(pane, .connected)
+                try expect(try await js(pane, "identity()") == "\(name)|conta=\(name)", "Sessão adicional perdida")
+            }
             try await ext.setEnabled(false, id: item.id)
             for pane in game.accounts {
                 pane.manualReload()
@@ -203,7 +234,7 @@ final class TestApp: NSObject, NSApplicationDelegate {
             }
             try ext.remove(id: item.id)
             try expect(ext.items.isEmpty, "Remoção da extensão")
-            print("Extensão MV3 importada de ZIP, ativa nos dois lados, dados separados, restaurada e desativada.")
+            print("Extensão MV3 importada de ZIP, ativa nas quatro contas, com dados separados, restaurada e desativada.")
         }
         print("Sessões preservadas após reinício, alertas, recarga individual, reconexão e pausas confirmados.")
     }

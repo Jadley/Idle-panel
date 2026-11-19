@@ -39,6 +39,27 @@ struct SessionSettings: Codable {
     }
 }
 
+extension SessionSettings {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(name: try values.decode(String.self, forKey: .name),
+                  alerts: try values.decode(Bool.self, forKey: .alerts),
+                  reload: try values.decode(Bool.self, forKey: .reload))
+        autoBuyBalls = try values.decodeIfPresent(Bool.self, forKey: .autoBuyBalls) ?? autoBuyBalls
+        ballId = try values.decodeIfPresent(Int.self, forKey: .ballId) ?? ballId
+        minBalls = try values.decodeIfPresent(Int.self, forKey: .minBalls) ?? minBalls
+        buyBallsQty = try values.decodeIfPresent(Int.self, forKey: .buyBallsQty) ?? buyBallsQty
+        autoBuyPotions = try values.decodeIfPresent(Bool.self, forKey: .autoBuyPotions) ?? autoBuyPotions
+        potionId = try values.decodeIfPresent(Int.self, forKey: .potionId) ?? potionId
+        minPotions = try values.decodeIfPresent(Int.self, forKey: .minPotions) ?? minPotions
+        buyPotionsQty = try values.decodeIfPresent(Int.self, forKey: .buyPotionsQty) ?? buyPotionsQty
+        autoBuyRevives = try values.decodeIfPresent(Bool.self, forKey: .autoBuyRevives) ?? autoBuyRevives
+        reviveId = try values.decodeIfPresent(Int.self, forKey: .reviveId) ?? reviveId
+        minRevives = try values.decodeIfPresent(Int.self, forKey: .minRevives) ?? minRevives
+        buyRevivesQty = try values.decodeIfPresent(Int.self, forKey: .buyRevivesQty) ?? buyRevivesQty
+    }
+}
+
 @MainActor
 private final class SidebarMessages: NSObject, WKScriptMessageHandler {
     weak var sidebar: Sidebar?
