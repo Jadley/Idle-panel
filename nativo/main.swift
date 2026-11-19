@@ -14,7 +14,12 @@ final class Banners: NSObject, UNUserNotificationCenterDelegate {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: GamePanel?
     private let banners = Banners()
-    private let profiles = ["5B356919-B46B-4B5F-8CD5-082656B1C522", "E41B491F-1770-43CE-A28C-CA1C92CE192B"]
+    private let profiles = [
+        "5B356919-B46B-4B5F-8CD5-082656B1C522",
+        "E41B491F-1770-43CE-A28C-CA1C92CE192B",
+        "7C8A9D12-4F55-4E91-9A2B-1F3E5D7C9B01",
+        "A1D3F5B7-8C9E-4B12-8D34-5E6F7A8B9C02"
+    ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
@@ -63,7 +68,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         center.requestAuthorization(options: [.alert]) { _, _ in }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { panel?.restoreFromTray() }
+        return true
+    }
     func applicationWillTerminate(_ notification: Notification) { panel?.stop() }
 }
 

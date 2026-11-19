@@ -164,7 +164,7 @@ internal sealed class ExtensionCatalog
                     }
                     if (extension != null) await extension.RemoveAsync();
                     item.RemovedFrom[index] = true;
-                    if (item.RemovedFrom.All(done => done))
+                    if (Enumerable.Range(0, store.Data.Accounts.Length).All(i => item.RemovedFrom[i] || string.IsNullOrEmpty(item.ProfileIds[i])))
                     {
                         if (Directory.Exists(Folder(item.Key))) Directory.Delete(Folder(item.Key), true);
                         store.Data.Addons.Remove(item);

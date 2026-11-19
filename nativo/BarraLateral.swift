@@ -5,6 +5,38 @@ struct SessionSettings: Codable {
     var name: String
     var alerts = true
     var reload = true
+    var autoBuyBalls = false
+    var ballId = 3
+    var minBalls = 100
+    var buyBallsQty = 200
+    var autoBuyPotions = false
+    var potionId = 202
+    var minPotions = 50
+    var buyPotionsQty = 100
+    var autoBuyRevives = false
+    var reviveId = 205
+    var minRevives = 20
+    var buyRevivesQty = 50
+
+    func toOptionsDict() -> [String: Any] {
+        [
+            "Name": name,
+            "Alerts": alerts,
+            "AutoReload": reload,
+            "AutoBuyBalls": autoBuyBalls,
+            "BallId": ballId,
+            "MinBalls": minBalls,
+            "BuyBallsQty": buyBallsQty,
+            "AutoBuyPotions": autoBuyPotions,
+            "PotionId": potionId,
+            "MinPotions": minPotions,
+            "BuyPotionsQty": buyPotionsQty,
+            "AutoBuyRevives": autoBuyRevives,
+            "ReviveId": reviveId,
+            "MinRevives": minRevives,
+            "BuyRevivesQty": buyRevivesQty
+        ]
+    }
 }
 
 @MainActor
@@ -23,6 +55,12 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
     private let extensions: PanelExtensions?
     private let defaults: UserDefaults
     private var ready = false
+    private var wishlistData: Any?
+    private var wishlistFetchedAt = Date.distantPast
+    var screenCount = 2 { didSet { refresh() } }
+    var layoutMode = "grid" { didSet { refresh() } }
+    var onScreenCountRequested: ((Int) -> Void)?
+    var onLayoutToggleRequested: (() -> Void)?
     var mode = DisplayMode.system { didSet { refresh() } }
 
     init(accounts: [AccountPane], extensions: PanelExtensions?, defaults: UserDefaults) {
@@ -38,6 +76,9 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         navigationDelegate = self
         underPageBackgroundColor = Identity.rail
         extensions?.changed = { [weak self] in self?.refresh() }
+        for pane in accounts {
+            pane.onTelemetryChanged = { [weak self] in self?.refresh() }
+        }
         loadSidebar()
     }
 
@@ -58,31 +99,107 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         decisionHandler(action.targetFrame?.isMainFrame == true && action.request.url?.absoluteString == "about:blank" ? .allow : .cancel)
     }
 
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        ready = true
+        refresh()
+        ensureWishlist()
+    }
+
+    private func ensureWishlist(force: Bool = false) {
+        if !force, wishlistData != nil, Date().timeIntervalSince(wishlistFetchedAt) < 300 { return }
+        wishlistFetchedAt = Date()
+        guard let url = URL(string: "https://pokeidleguide.io/api/wishlist") else { return }
+        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+            guard let data, let obj = try? JSONSerialization.jsonObject(with: data) else { return }
+            DispatchQueue.main.async {
+                self?.wishlistData = obj
+                self?.refresh()
+            }
+        }.resume()
+    }
+
     func refresh() {
         guard ready else { return }
         let addons: [[String: Any]] = (extensions?.items ?? []).map { item in
             let error = extensions?.failures[item.id]
             return ["id": item.id.uuidString, "name": item.name, "enabled": item.enabled,
                     "disabled": extensions?.busy == true, "error": error != nil,
-                    "hint": error ?? (item.enabled ? "Ativa nas duas sessões" : "Desativada")]
+                    "hint": error ?? (item.enabled ? "Ativa em todas as sessões" : "Desativada")]
         }
         let note: String
         if extensions == nil { note = "Disponíveis a partir do macOS 15.4." }
         else if !addons.isEmpty { note = "Recarregue cada sessão para aplicar alterações." }
         else { note = "" }
-        let state: [String: Any] = [
-            "theme": mode.rawValue, "accounts": accounts.map { ["name": $0.settings.name, "reload": $0.settings.reload] as [String: Any] },
-            "addons": addons, "available": extensions != nil, "canAdd": extensions?.busy == false, "note": note, "errors": false
+        let activeCount = max(1, min(accounts.count, screenCount))
+        let activeAccounts: [[String: Any]] = accounts.prefix(activeCount).map { pane in
+            [
+                "name": pane.settings.name,
+                "reload": pane.settings.reload,
+                "options": pane.settings.toOptionsDict(),
+                "telemetry": pane.telemetry
+            ]
+        }
+        var state: [String: Any] = [
+            "theme": mode.rawValue,
+            "screenCount": activeCount,
+            "layoutMode": layoutMode,
+            "accounts": activeAccounts,
+            "addons": addons,
+            "available": extensions != nil,
+            "canAdd": extensions?.busy == false,
+            "note": note,
+            "errors": false
         ]
+        if let wishlistData { state["wishlist"] = wishlistData }
         callAsyncJavaScript("render(state)", arguments: ["state": state], in: nil, in: .page) { _ in }
+    }
+
+    private func intVal(_ any: Any?) -> Int? {
+        if let i = any as? Int { return i }
+        if let d = any as? Double { return Int(d) }
+        if let s = any as? String { return Int(s) }
+        return nil
     }
 
     fileprivate func receive(_ data: [String: Any]) {
         let id = data["id"] as? String ?? ""
         switch data["action"] as? String {
-        case "ready": ready = true; refresh()
+        case "ready":
+            ready = true
+            refresh()
+            ensureWishlist()
         case "session":
             if let index = Int(id), accounts.indices.contains(index) { configure(index) }
+        case "screens":
+            if let count = Int(id) { onScreenCountRequested?(count) }
+        case "layout":
+            onLayoutToggleRequested?()
+        case "buy":
+            guard let side = intVal(data["side"]), accounts.indices.contains(side),
+                  let kind = data["kind"] as? String,
+                  let itemId = intVal(data["itemId"]),
+                  let qty = intVal(data["qty"]) else { return }
+            accounts[side].buyFromShop(kind: kind, itemId: itemId, qty: qty)
+        case "autobuy":
+            guard let side = intVal(data["side"]), accounts.indices.contains(side) else { return }
+            var cfg = accounts[side].settings
+            cfg.autoBuyBalls = (data["autoBalls"] as? Bool) ?? false
+            if let v = intVal(data["ballId"]), v > 0 { cfg.ballId = v }
+            if let v = intVal(data["minBalls"]), v >= 0 { cfg.minBalls = v }
+            if let v = intVal(data["buyBallsQty"]), v > 0 { cfg.buyBallsQty = v }
+            cfg.autoBuyPotions = (data["autoPotions"] as? Bool) ?? false
+            if let v = intVal(data["potionId"]), v > 0 { cfg.potionId = v }
+            if let v = intVal(data["minPotions"]), v >= 0 { cfg.minPotions = v }
+            if let v = intVal(data["buyPotionsQty"]), v > 0 { cfg.buyPotionsQty = v }
+            cfg.autoBuyRevives = (data["autoRevives"] as? Bool) ?? false
+            if let v = intVal(data["reviveId"]), v > 0 { cfg.reviveId = v }
+            if let v = intVal(data["minRevives"]), v >= 0 { cfg.minRevives = v }
+            if let v = intVal(data["buyRevivesQty"]), v > 0 { cfg.buyRevivesQty = v }
+            save(cfg, for: side)
+        case "refreshMarket":
+            ensureWishlist(force: true)
+            let activeCount = max(1, min(accounts.count, screenCount))
+            for pane in accounts.prefix(activeCount) { pane.refreshMarket() }
         case "import":
             if let window, let extensions, !extensions.busy { extensions.choose(in: window) }
         case "extension":
@@ -118,8 +235,10 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         alert.beginSheetModal(for: window) { result in
             guard result == .alertFirstButtonReturn else { return }
             let name = String(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
-            let config = SessionSettings(name: name.isEmpty ? "Conta \(index + 1)" : name,
-                                         alerts: sound.state == .on, reload: reload.state == .on)
+            var config = pane.settings
+            config.name = name.isEmpty ? "Conta \(index + 1)" : name
+            config.alerts = sound.state == .on
+            config.reload = reload.state == .on
             self.save(config, for: index)
         }
     }
@@ -129,6 +248,7 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         defaults.set(try? JSONEncoder().encode(config), forKey: "sessao.\(index)")
         refresh()
     }
+
     private func extensionMenu(_ item: InstalledExtension, y: CGFloat) {
         guard let extensions else { return }
         let menu = NSMenu()
@@ -145,11 +265,12 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         for i in accounts.indices where extensions.canOpen(item.id, side: i) {
             entry("Abrir em " + accounts[i].settings.name, #selector(openAction(_:)), i)
         }
-        entry(item.enabled ? "Desativar nas duas sessões" : "Ativar nas duas sessões",
+        entry(item.enabled ? "Desativar nas sessões" : "Ativar nas sessões",
               item.enabled ? #selector(disable(_:)) : #selector(enable(_:)))
         entry("Remover do painel", #selector(removeItem(_:)))
         menu.popUp(positioning: nil, at: NSPoint(x: 12, y: isFlipped ? y : bounds.height - y), in: self)
     }
+
     private func id(_ item: NSMenuItem) -> UUID? { (item.representedObject as? String).flatMap(UUID.init(uuidString:)) }
     @objc private func openAction(_ item: NSMenuItem) {
         if let id = id(item) { extensions?.open(id, side: item.tag) }

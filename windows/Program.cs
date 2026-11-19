@@ -15,9 +15,10 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         using var singleInstance = new Mutex(true, @"Local\JadLabs.PainelPokeIdle", out bool first);
+        using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\JadLabs.PainelPokeIdle.Show");
         if (!first)
         {
-            MessageBox.Show("O IdlePanel já está aberto nesta sessão do Windows.", "IdlePanel");
+            showSignal.Set();
             return;
         }
         try
@@ -25,7 +26,13 @@ internal static class Program
             CoreWebView2Environment.GetAvailableBrowserVersionString();
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "JadLabs", "PainelPokeIdle");
-            Application.Run(new MainWindow(new LocalStore(root)));
+            var window = new MainWindow(new LocalStore(root));
+            ThreadPool.RegisterWaitForSingleObject(showSignal, (_, __) =>
+            {
+                if (!window.IsDisposed && window.IsHandleCreated)
+                    window.BeginInvoke(new Action(window.RestoreFromTray));
+            }, null, -1, false);
+            Application.Run(window);
         }
         catch (WebView2RuntimeNotFoundException)
         {
