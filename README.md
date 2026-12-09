@@ -8,6 +8,7 @@
 
   <p>
     <a href="#baixar">Baixar</a> ·
+    <a href="#em-funcionamento">Ver o app</a> ·
     <a href="#usar-o-painel">Usar o painel</a> ·
     <a href="#desenvolvimento">Desenvolvimento</a> ·
     <a href="#contribuir">Contribuir</a>
@@ -38,6 +39,19 @@ Encontre as novidades e o arquivo `SHA256SUMS.txt` na [release mais recente][rel
 1. Encerre a versão anterior. Execute o Setup e abra **IdlePanel** pelo menu **Iniciar**.
 2. Se o WebView2 estiver ausente, o app oferece o download da Microsoft. Entre com uma conta por tela.
 3. O instalador ainda não tem assinatura de editor. A instalação automatizada é testada no Windows. O login no jogo e a verificação humana aguardam validação manual em um PC.
+
+</details>
+
+## Em funcionamento
+
+As capturas mostram o IdlePanel em execução com sessões e dados simulados.
+
+![IdlePanel no tema escuro, com quatro sessões simuladas em grade e métricas na aba Farm](marca/capturas/quatro-sessoes-escuro.webp)
+
+<details>
+<summary><strong>Ver o tema claro com duas contas</strong></summary>
+
+![IdlePanel no tema claro, com duas sessões simuladas lado a lado e a aba Contas](marca/capturas/duas-sessoes-claro.webp)
 
 </details>
 
@@ -103,7 +117,7 @@ Crie uma tag `vX.Y.Z` em um commit da `main`. Use a mesma versão em `nativo/Inf
 
 ## Contribuir
 
-Abra uma issue ou envie um pull request. Consulte o [guia de contribuição](CONTRIBUTING.md) e o [código de conduta](CODE_OF_CONDUCT.md). Para vulnerabilidades, use o [canal privado](SECURITY.md).
+Abra uma issue ou envie um pull request. Consulte o [guia de contribuição](CONTRIBUTING.md) e o [código de conduta](CODE_OF_CONDUCT.md). Para vulnerabilidades, use o [canal privado](SECURITY.md). Consulte também como o app trata [dados e privacidade](PRIVACIDADE.md).
 
 O código próprio é licenciado sob [MIT](LICENSE). Consulte os [avisos de terceiros](THIRD_PARTY_NOTICES.md) e as [orientações de identidade visual](marca/IDENTIDADE.md#uso-do-nome-e-do-símbolo). O IdlePanel é um projeto independente para PokéIdle.
 

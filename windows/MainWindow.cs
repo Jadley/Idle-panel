@@ -631,6 +631,8 @@ internal sealed class MainWindow : Form
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
+            core.NavigationStarting += (_, e) => e.Cancel = e.Uri != "about:blank";
+            core.FrameNavigationStarting += (_, e) => e.Cancel = true;
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.ProcessFailed += (_, e) =>
             {
@@ -640,8 +642,11 @@ internal sealed class MainWindow : Form
             };
             core.WebMessageReceived += (_, e) =>
             {
-                if (view != sidebarView) return;
-                var message = json.Deserialize<SidebarAction>(e.WebMessageAsJson);
+                if (view != sidebarView || e.Source != "about:blank") return;
+                SidebarAction message;
+                try { message = json.Deserialize<SidebarAction>(e.WebMessageAsJson); }
+                catch (ArgumentException) { return; }
+                catch (InvalidOperationException) { return; }
                 if (message == null) return;
                 BeginInvoke(new Action(() => { if (!IsDisposed && view == sidebarView) HandleSidebarAction(message); }));
             };

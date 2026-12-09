@@ -7,7 +7,7 @@
 
 Veja os requisitos e comandos de build no [README](README.md#desenvolvimento). As preferências salvas e o isolamento entre contas precisam ser preservados em atualizações. Alterações de CI, instaladores, atualizador, navegação e tratamento de credenciais precisam de revisão dos mantenedores.
 
-Envie somente código e arquivos necessários à mudança. Use valores fictícios em configurações e exemplos. Mantenha tokens, arquivos de sessão, perfis, binários compilados e extensões de terceiros fora dos commits.
+Envie somente código e arquivos necessários à mudança. Use valores fictícios em configurações e exemplos. Mantenha tokens, arquivos de sessão, perfis, binários compilados e extensões de terceiros fora dos commits. A mesma regra vale para conversas, chaves e configurações locais de assistentes de IA. Veja os cuidados com [dados e privacidade](PRIVACIDADE.md).
 
 ## Direitos de contribuição
 

@@ -16,3 +16,25 @@ dist/
 /downloads/*.zip
 /downloads/v*/*.dmg
 /downloads/v*/*.exe
+
+# Perfis locais, credenciais e sessões de ferramentas de desenvolvimento
+.codex/
+.claude/
+.claude.json
+.cursor/
+.openai/
+.mcp.json
+mcp.json
+.aws/
+.ssh/
+.kube/
+.netrc
+.git-credentials
+credentials.json
+auth.json
+storageState.json
+storage-state.json
+*.har
+*.sqlite
+*.sqlite3
+*.kdbx
