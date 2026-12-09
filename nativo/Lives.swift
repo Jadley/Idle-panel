@@ -1,0 +1,976 @@
+import AppKit
+import WebKit
+
+struct OfficialStreamerInfo {
+    var channel: String
+    var name: String
+    var live: Bool
+    var active: Bool
+    var viewers: Int
+
+    func toDict() -> [String: Any] {
+        ["channel": channel, "name": name, "live": live, "active": active, "viewers": viewers]
+    }
+}
+
+@MainActor
+final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
+    private static let twitchWebClientId = "kimne78kx3ncx6brgo4mv6wki5h1ko"
+
+    private static let adBlockRulesJson = """
+    [
+      {"trigger":{"url-filter":".*","if-domain":["*googlesyndication.com","*doubleclick.net","*googleadservices.com","*googletagmanager.com","*google-analytics.com","*amazon-adsystem.com","*scorecardresearch.com","*imrworldwide.com","*krxd.net","*Edgecast.com","*cedexis.com","*sprig.com","*cookielaw.org","*onetrust.com","*intercom.io","*intercomcdn.com","*tiktok.com","*byteoversea.com","*ttwstatic.com","*facebook.net","*connect.facebook.net","*cloudflareinsights.com","*datadoghq.com","*browser-intake-datadoghq.com","*sentry.io","*Mux.com","*litix.io"]},"action":{"type":"block"}}
+    ]
+    """
+
+    private static let visibleAndMuteJs = """
+    (() => {
+      if (window.__ipLiveHook) return;
+      window.__ipLiveHook = true;
+      window.__ipChestClaims = 0;
+      try {
+        Object.defineProperty(Document.prototype, 'visibilityState', { get: () => 'visible', configurable: true });
+        Object.defineProperty(Document.prototype, 'hidden', { get: () => false, configurable: true });
+        Document.prototype.hasFocus = () => true;
+        for (const t of ['visibilitychange', 'webkitvisibilitychange', 'blur', 'pagehide']) {
+          window.addEventListener(t, e => { if (e.target === window || e.target === document) e.stopImmediatePropagation(); }, true);
+          document.addEventListener(t, e => e.stopImmediatePropagation(), true);
+        }
+      } catch {}
+
+      const enforceVideo = () => {
+        for (const m of document.querySelectorAll('video, audio')) {
+          try {
+            m.muted = true;
+            m.volume = 0;
+            if (m.tagName === 'VIDEO' && m.paused && m.readyState >= 2) m.play().catch(() => {});
+          } catch {}
+        }
+        for (const b of document.querySelectorAll('button')) {
+          const txt = ((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || '')).toLowerCase();
+          if (txt.includes('start watching') || txt.includes('começar a assistir') || txt.includes('assistir transmissão')) {
+            try { b.click(); } catch {}
+          }
+        }
+      };
+      setInterval(enforceVideo, 3500);
+
+      if (location.hostname.endsWith('twitch.tv')) {
+        const BONUS_SEL = [
+          'button[aria-label="Claim Bonus"]',
+          'button[aria-label="Resgatar bônus"]',
+          'button[aria-label*="Claim Bonus"]',
+          'button[aria-label*="Resgatar bônus"]',
+          '.claimable-bonus__icon'
+        ].join(',');
+        setInterval(() => {
+          if (window.__ipClaimChest === false) return;
+          const el = document.querySelector(BONUS_SEL);
+          if (el) {
+            const btn = el.closest('button') || el;
+            try { btn.click(); window.__ipChestClaims = (window.__ipChestClaims || 0) + 1; } catch {}
+          }
+        }, 4500);
+      }
+    })();
+    """
+
+    final class LiveSlot {
+        let site: String
+        let slotIndex: Int
+        var channel = ""
+        var reason = ""
+        var playing = false
+        var lastVideoTime: Double = -1
+        var stalls = 0
+        var webView: WKWebView?
+
+        init(site: String, slotIndex: Int) {
+            self.site = site
+            self.slotIndex = slotIndex
+        }
+
+        func toDict() -> [String: Any] {
+            ["site": site, "slot": slotIndex, "channel": channel, "reason": reason, "playing": playing]
+        }
+    }
+
+    final class ChannelPointsStatus {
+        var site = ""
+        var channel = ""
+        var channelId = ""
+        var points: Int?
+        var live = false
+        var slotStatus = ""
+        var error = ""
+        var rewards: [[String: Any]] = []
+
+        func toDict() -> [String: Any] {
+            var d: [String: Any] = [
+                "site": site, "channel": channel, "channelId": channelId,
+                "live": live, "slotStatus": slotStatus, "error": error, "rewards": rewards
+            ]
+            if let points { d["points"] = points }
+            return d
+        }
+    }
+
+    private final class AccountRuntime {
+        weak var pane: AccountPane?
+        var window: NSWindow?
+        var tabSwitcher: NSSegmentedControl?
+        var contentHost: NSView?
+        var twitchLoginView: WKWebView?
+        var kickLoginView: WKWebView?
+        let twitchSlots = [LiveSlot(site: "twitch", slotIndex: 0), LiveSlot(site: "twitch", slotIndex: 1)]
+        let kickSlots = [LiveSlot(site: "kick", slotIndex: 0), LiveSlot(site: "kick", slotIndex: 1)]
+        var twitchLogged = false
+        var kickLogged = false
+        var chestClaims = 0
+        var lastKnownChestClaims = 0
+        var points: [ChannelPointsStatus] = []
+        var initialized = false
+
+        init(pane: AccountPane) {
+            self.pane = pane
+        }
+    }
+
+    private let defaults: UserDefaults
+    private let onStateChanged: () -> Void
+    private var runtimes: [ObjectIdentifier: AccountRuntime] = [:]
+    private var getAccounts: () -> [AccountPane]
+    private var getScreenCount: () -> Int
+    private var ruleList: WKContentRuleList?
+    private var officialTwitch: [OfficialStreamerInfo] = []
+    private var officialKick: [OfficialStreamerInfo] = []
+    private var liveCache: [String: (live: Bool, at: Date)] = [:]
+    private var redeemLog: [String] = []
+    private var watchdogTimer: Timer?
+    private var pointsTimer: Timer?
+    private var busyWatchdog = false
+    private var busyPoints = false
+    private let logFileURL: URL
+
+    var claimTwitchChest: Bool {
+        get { defaults.object(forKey: "lives.claimChest") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "lives.claimChest") }
+    }
+
+    var extraTwitchChannels: [String] {
+        get { defaults.stringArray(forKey: "lives.twitchChannels") ?? ["pokeidle"] }
+        set { defaults.set(newValue, forKey: "lives.twitchChannels") }
+    }
+
+    var extraKickChannels: [String] {
+        get { defaults.stringArray(forKey: "lives.kickChannels") ?? ["pokeidle"] }
+        set { defaults.set(newValue, forKey: "lives.kickChannels") }
+    }
+
+    init(defaults: UserDefaults,
+         getAccounts: @escaping () -> [AccountPane],
+         getScreenCount: @escaping () -> Int,
+         onStateChanged: @escaping () -> Void) {
+        self.defaults = defaults
+        self.getAccounts = getAccounts
+        self.getScreenCount = getScreenCount
+        self.onStateChanged = onStateChanged
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("com.jadlabs.painelpokeidle.webkit", isDirectory: true)
+        try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
+        self.logFileURL = appSupport.appendingPathComponent("resgates.log")
+        super.init()
+        loadRedeemLog()
+        compileAdBlockRules()
+    }
+
+    private func loadRedeemLog() {
+        guard let text = try? String(contentsOf: logFileURL, encoding: .utf8) else { return }
+        let lines = text.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        redeemLog = Array(lines.suffix(40))
+    }
+
+    private func appendLog(_ message: String) {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "dd/MM HH:mm:ss"
+        let line = "[\(fmt.string(from: Date()))] \(message)"
+        redeemLog.append(line)
+        if redeemLog.count > 50 { redeemLog.removeFirst(redeemLog.count - 50) }
+        if let data = (line + "\n").data(using: .utf8) {
+            if FileManager.default.fileExists(atPath: logFileURL.path),
+               let handle = try? FileHandle(forWritingTo: logFileURL) {
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: data)
+                try? handle.close()
+            } else {
+                try? data.write(to: logFileURL)
+            }
+        }
+        onStateChanged()
+    }
+
+    private func compileAdBlockRules() {
+        WKContentRuleListStore.default()?.compileContentRuleList(
+            forIdentifier: "IdlePanelLivesAdBlock",
+            encodedContentRuleList: Self.adBlockRulesJson
+        ) { [weak self] list, _ in
+            Task { @MainActor in
+                self?.ruleList = list
+            }
+        }
+    }
+
+    func start() {
+        let wd = Timer(timeInterval: 20, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.runWatchdogCycle() }
+        }
+        RunLoop.main.add(wd, forMode: .common)
+        watchdogTimer = wd
+
+        let pt = Timer(timeInterval: 300, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.runPointsCycle() }
+        }
+        RunLoop.main.add(pt, forMode: .common)
+        pointsTimer = pt
+
+        Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            await syncAccounts()
+        }
+    }
+
+    func stop() {
+        watchdogTimer?.invalidate()
+        pointsTimer?.invalidate()
+        for rt in runtimes.values {
+            rt.window?.close()
+        }
+        runtimes.removeAll()
+    }
+
+    private func runtime(for pane: AccountPane) -> AccountRuntime {
+        let key = ObjectIdentifier(pane)
+        if let existing = runtimes[key] { return existing }
+        let created = AccountRuntime(pane: pane)
+        runtimes[key] = created
+        return created
+    }
+
+    func updateOfficialStreamers(twitch: [[String: Any]], kick: [[String: Any]]) {
+        var changed = false
+        if !twitch.isEmpty {
+            officialTwitch = twitch.compactMap { d in
+                guard let ch = (d["channel"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !ch.isEmpty else { return nil }
+                return OfficialStreamerInfo(
+                    channel: ch,
+                    name: (d["name"] as? String) ?? ch,
+                    live: (d["live"] as? Bool) ?? false,
+                    active: (d["active"] as? Bool) ?? true,
+                    viewers: (d["viewers"] as? Int) ?? 0
+                )
+            }
+            changed = true
+        }
+        if !kick.isEmpty {
+            officialKick = kick.compactMap { d in
+                guard let ch = (d["channel"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !ch.isEmpty else { return nil }
+                return OfficialStreamerInfo(
+                    channel: ch,
+                    name: (d["name"] as? String) ?? ch,
+                    live: (d["live"] as? Bool) ?? false,
+                    active: (d["active"] as? Bool) ?? true,
+                    viewers: (d["viewers"] as? Int) ?? 0
+                )
+            }
+            changed = true
+        }
+        if changed {
+            Task { await syncAccounts() }
+        }
+    }
+
+    private func makeLiveWebView(store: WKWebsiteDataStore, mutedPlayer: Bool) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = store
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        if mutedPlayer {
+            cfg.userContentController.addUserScript(
+                WKUserScript(source: Self.visibleAndMuteJs, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+            )
+            if let ruleList {
+                cfg.userContentController.add(ruleList)
+            }
+        }
+        let wv = WKWebView(frame: .zero, configuration: cfg)
+        if mutedPlayer {
+            wv.navigationDelegate = self
+        }
+        wv.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15"
+        return wv
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard navigationAction.targetFrame?.isMainFrame == true else {
+            decisionHandler(.allow)
+            return
+        }
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        if url.absoluteString == "about:blank" {
+            decisionHandler(.allow)
+            return
+        }
+        let host = (url.host ?? "").lowercased()
+        let allowed = host.hasSuffix("twitch.tv") || host.hasSuffix("kick.com")
+        decisionHandler(allowed ? .allow : .cancel)
+    }
+
+    private func ensureRuntimeInitialized(_ rt: AccountRuntime, pane: AccountPane) {
+        guard !rt.initialized else { return }
+        rt.initialized = true
+        let store = pane.webView.configuration.websiteDataStore
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 120, y: 120, width: 880, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Central de Lives · \(pane.settings.name)"
+        win.isReleasedWhenClosed = false
+        win.delegate = self
+
+        let root = NSView()
+        win.contentView = root
+
+        let seg = NSSegmentedControl(labels: [
+            "Entrar Twitch", "Entrar Kick",
+            "Twitch Vaga 1", "Twitch Vaga 2",
+            "Kick Vaga 1", "Kick Vaga 2"
+        ], trackingMode: .selectOne, target: self, action: #selector(liveTabChanged(_:)))
+        seg.selectedSegment = 0
+        seg.translatesAutoresizingMaskIntoConstraints = false
+
+        let host = NSView()
+        host.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(seg)
+        root.addSubview(host)
+
+        NSLayoutConstraint.activate([
+            seg.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
+            seg.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            host.topAnchor.constraint(equalTo: seg.bottomAnchor, constant: 8),
+            host.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            host.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+        ])
+
+        let twLogin = makeLiveWebView(store: store, mutedPlayer: false)
+        let kkLogin = makeLiveWebView(store: store, mutedPlayer: false)
+        rt.twitchLoginView = twLogin
+        rt.kickLoginView = kkLogin
+
+        var allViews: [WKWebView] = [twLogin, kkLogin]
+        for slot in rt.twitchSlots + rt.kickSlots {
+            let pv = makeLiveWebView(store: store, mutedPlayer: true)
+            slot.webView = pv
+            allViews.append(pv)
+        }
+
+        for (idx, wv) in allViews.enumerated() {
+            wv.translatesAutoresizingMaskIntoConstraints = false
+            wv.isHidden = (idx != 0)
+            host.addSubview(wv)
+            NSLayoutConstraint.activate([
+                wv.topAnchor.constraint(equalTo: host.topAnchor),
+                wv.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+                wv.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                wv.trailingAnchor.constraint(equalTo: host.trailingAnchor)
+            ])
+        }
+
+        rt.window = win
+        rt.tabSwitcher = seg
+        rt.contentHost = host
+    }
+
+    @objc private func liveTabChanged(_ sender: NSSegmentedControl) {
+        guard let rt = runtimes.values.first(where: { $0.tabSwitcher === sender }),
+              let host = rt.contentHost else { return }
+        let idx = sender.selectedSegment
+        for (i, sub) in host.subviews.enumerated() {
+            sub.isHidden = (i != idx)
+        }
+        if idx == 0, let wv = rt.twitchLoginView, wv.url == nil {
+            wv.load(URLRequest(url: URL(string: "https://www.twitch.tv/login")!))
+        } else if idx == 1, let wv = rt.kickLoginView, wv.url == nil {
+            wv.load(URLRequest(url: URL(string: "https://kick.com")!))
+        }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.orderOut(nil)
+        Task {
+            await syncAccounts()
+        }
+        return false
+    }
+
+    func showLivesWindow(side: Int, mode: String) {
+        let panes = getAccounts()
+        guard panes.indices.contains(side) else { return }
+        let pane = panes[side]
+        let rt = runtime(for: pane)
+        ensureRuntimeInitialized(rt, pane: pane)
+        rt.window?.title = "Central de Lives · \(pane.settings.name)"
+        let targetIdx: Int
+        switch mode {
+        case "twitch-login": targetIdx = 0
+        case "kick-login": targetIdx = 1
+        default: targetIdx = 2
+        }
+        rt.tabSwitcher?.selectedSegment = targetIdx
+        if let seg = rt.tabSwitcher { liveTabChanged(seg) }
+        rt.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func credentials(for pane: AccountPane, site: String) async -> (token: String?, deviceId: String?) {
+        let cookies = await pane.webView.configuration.websiteDataStore.httpCookieStore.allCookies()
+        if site == "twitch" {
+            let auth = cookies.first(where: { $0.domain.contains("twitch.tv") && $0.name == "auth-token" })?.value
+            let uniq = cookies.first(where: { $0.domain.contains("twitch.tv") && $0.name == "unique_id" })?.value
+            return (auth, uniq)
+        } else {
+            let raw = cookies.first(where: { $0.domain.contains("kick.com") && $0.name == "session_token" })?.value
+            return (raw?.removingPercentEncoding ?? raw, nil)
+        }
+    }
+
+    private func refreshLoginStatus(_ rt: AccountRuntime, pane: AccountPane) async {
+        let tw = await credentials(for: pane, site: "twitch")
+        let kk = await credentials(for: pane, site: "kick")
+        rt.twitchLogged = !(tw.token ?? "").isEmpty
+        rt.kickLogged = !(kk.token ?? "").isEmpty
+    }
+
+    private func candidateChannels(site: String) -> [String] {
+        var list: [String] = []
+        var seen = Set<String>()
+        func add(_ raw: String?) {
+            guard let c = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !c.isEmpty, !seen.contains(c) else { return }
+            seen.insert(c)
+            list.append(c)
+        }
+        let officials = site == "twitch" ? officialTwitch : officialKick
+        for o in officials.filter({ $0.active && $0.live }).sorted(by: { $0.viewers > $1.viewers }) { add(o.channel) }
+        for o in officials.filter({ $0.active && !$0.live }) { add(o.channel) }
+        for c in (site == "twitch" ? extraTwitchChannels : extraKickChannels) { add(c) }
+        return list
+    }
+
+    private func isChannelLive(site: String, channel: String) async -> Bool {
+        let officials = site == "twitch" ? officialTwitch : officialKick
+        if let known = officials.first(where: { $0.channel.caseInsensitiveCompare(channel) == .orderedSame }) {
+            return known.live
+        }
+        let key = "\(site):\(channel.lowercased())"
+        if let cached = liveCache[key], Date().timeIntervalSince(cached.at) < 55 {
+            return cached.live
+        }
+        var live = false
+        if site == "twitch", let url = URL(string: "https://gql.twitch.tv/gql") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue(Self.twitchWebClientId, forHTTPHeaderField: "Client-Id")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = ["query": "query($l:String!){user(login:$l){stream{id}}}", "variables": ["l": channel.lowercased()]]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            if let (data, _) = try? await URLSession.shared.data(for: req),
+               let text = String(data: data, encoding: .utf8) {
+                live = text.contains("\"stream\":{\"id\"")
+            }
+        } else if site == "kick", let url = URL(string: "https://kick.com/api/v2/channels/\(channel.lowercased())") {
+            if let (data, _) = try? await URLSession.shared.data(from: url),
+               let text = String(data: data, encoding: .utf8) {
+                live = text.contains("\"is_live\":true")
+            }
+        }
+        liveCache[key] = (live, Date())
+        return live
+    }
+
+    private func pickSlotTargets(site: String, choices: [String]) async -> [(channel: String, reason: String)] {
+        let candidates = candidateChannels(site: site)
+        var liveSet = Set<String>()
+        for c in candidates {
+            if await isChannelLive(site: site, channel: c) { liveSet.insert(c) }
+        }
+        let normalized = [
+            choices.indices.contains(0) ? choices[0].lowercased() : "auto",
+            choices.indices.contains(1) ? choices[1].lowercased() : "auto"
+        ]
+        var result = [("", ""), ("", "")]
+        var used = Set<String>()
+
+        for i in 0..<2 {
+            let c = normalized[i]
+            if c == "off" { result[i] = ("", "desligada") }
+            else if c != "auto" && !c.isEmpty && liveSet.contains(c) && !used.contains(c) {
+                used.insert(c)
+                result[i] = (c, "fixado")
+            }
+        }
+        for i in 0..<2 {
+            let c = normalized[i]
+            if c == "off" || !result[i].0.isEmpty { continue }
+            if let nextLive = candidates.first(where: { liveSet.contains($0) && !used.contains($0) }) {
+                used.insert(nextLive)
+                result[i] = (nextLive, c == "auto" || c.isEmpty ? "auto" : "\(c) offline -> \(nextLive)")
+            } else if c != "auto" && !c.isEmpty {
+                result[i] = ("", "\(c) offline")
+            } else {
+                result[i] = ("", "nenhum ao vivo")
+            }
+        }
+        return result
+    }
+
+    private func assignPlayers(_ rt: AccountRuntime, site: String, targets: [(channel: String, reason: String)]) {
+        let slots = site == "twitch" ? rt.twitchSlots : rt.kickSlots
+        for (i, slot) in slots.enumerated() {
+            let target = targets.indices.contains(i) ? targets[i] : ("", "")
+            slot.reason = target.reason
+            if slot.channel.caseInsensitiveCompare(target.channel) == .orderedSame { continue }
+            slot.channel = target.channel
+            slot.stalls = 0
+            slot.lastVideoTime = -1
+            guard let wv = slot.webView else { continue }
+            if slot.channel.isEmpty {
+                wv.load(URLRequest(url: URL(string: "about:blank")!))
+            } else if site == "twitch" {
+                let u = "https://player.twitch.tv/?channel=\(slot.channel)&parent=twitch.tv&player=popout"
+                if let url = URL(string: u) { wv.load(URLRequest(url: url)) }
+            } else {
+                let u = "https://player.kick.com/\(slot.channel)"
+                if let url = URL(string: u) { wv.load(URLRequest(url: url)) }
+            }
+        }
+    }
+
+    func syncAccounts() async {
+        let panes = getAccounts()
+        let activeCount = max(1, min(panes.count, getScreenCount()))
+        for (i, pane) in panes.enumerated() {
+            let active = i < activeCount && !pane.settings.off && pane.settings.livesEnabled
+            let key = ObjectIdentifier(pane)
+            if !active {
+                if let existing = runtimes[key] {
+                    assignPlayers(existing, site: "twitch", targets: [("", "pausado"), ("", "pausado")])
+                    assignPlayers(existing, site: "kick", targets: [("", "pausado"), ("", "pausado")])
+                }
+                continue
+            }
+            let rt = runtime(for: pane)
+            ensureRuntimeInitialized(rt, pane: pane)
+            await refreshLoginStatus(rt, pane: pane)
+            let twTargets = await pickSlotTargets(site: "twitch", choices: pane.settings.twitchSlotChoices)
+            let kkTargets = await pickSlotTargets(site: "kick", choices: pane.settings.kickSlotChoices)
+            assignPlayers(rt, site: "twitch", targets: twTargets)
+            assignPlayers(rt, site: "kick", targets: kkTargets)
+        }
+        onStateChanged()
+    }
+
+    private func runWatchdogCycle() async {
+        guard !busyWatchdog else { return }
+        busyWatchdog = true
+        defer { busyWatchdog = false }
+        await syncAccounts()
+
+        let panes = getAccounts()
+        let activeCount = max(1, min(panes.count, getScreenCount()))
+        for pane in panes.prefix(activeCount) where !pane.settings.off && pane.settings.livesEnabled {
+            let rt = runtime(for: pane)
+            for slot in rt.twitchSlots + rt.kickSlots {
+                guard !slot.channel.isEmpty, let wv = slot.webView else {
+                    slot.playing = false
+                    continue
+                }
+                let flag = claimTwitchChest ? "true" : "false"
+                let js = """
+                window.__ipClaimChest = \(flag);
+                const v = document.querySelector('video');
+                if (v) { v.muted = true; v.volume = 0; if (v.paused && v.readyState >= 2) v.play().catch(()=>{}); }
+                return { t: v ? Number(v.currentTime || 0) : -1, paused: v ? !!v.paused : true, claims: Number(window.__ipChestClaims || 0) };
+                """
+                if let res = (try? await wv.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page)) as? [String: Any] {
+                    let curT = (res["t"] as? Double) ?? -1
+                    let paused = (res["paused"] as? Bool) ?? true
+                    let claims = (res["claims"] as? Int) ?? 0
+                    if claims > rt.lastKnownChestClaims {
+                        let diff = claims - rt.lastKnownChestClaims
+                        rt.lastKnownChestClaims = claims
+                        rt.chestClaims += diff
+                        appendLog("\(pane.settings.name): Baú +50 pts Twitch coletado em \(slot.channel)")
+                    }
+                    if curT > 0 && curT != slot.lastVideoTime && !paused {
+                        slot.playing = true
+                        slot.stalls = 0
+                    } else {
+                        slot.playing = false
+                        slot.stalls += 1
+                        if slot.stalls >= 4 {
+                            slot.stalls = 0
+                            wv.reload()
+                        }
+                    }
+                    slot.lastVideoTime = curT
+                }
+            }
+        }
+        onStateChanged()
+    }
+
+    private func runPointsCycle() async {
+        guard !busyPoints else { return }
+        busyPoints = true
+        defer { busyPoints = false }
+        let panes = getAccounts()
+        let activeCount = max(1, min(panes.count, getScreenCount()))
+        for (i, pane) in panes.prefix(activeCount).enumerated() where !pane.settings.off && pane.settings.livesEnabled {
+            await refreshAccountPoints(side: i)
+        }
+    }
+
+    private static func classifyKind(_ title: String) -> String {
+        let low = title.lowercased()
+        if low.contains("shiny") || low.contains("lure") { return "lure" }
+        if low.contains("captur") || low.contains("catch") { return "capture" }
+        if low.contains("xp") || low.contains("exp") { return "xp" }
+        return ""
+    }
+
+    func refreshAccountPoints(side: Int) async {
+        let panes = getAccounts()
+        guard panes.indices.contains(side) else { return }
+        let pane = panes[side]
+        let rt = runtime(for: pane)
+        ensureRuntimeInitialized(rt, pane: pane)
+        await refreshLoginStatus(rt, pane: pane)
+
+        var list: [ChannelPointsStatus] = []
+
+        if rt.twitchLogged, let wv = rt.twitchSlots.first(where: { $0.webView != nil })?.webView ?? rt.twitchLoginView {
+            let twCreds = await credentials(for: pane, site: "twitch")
+            if let token = twCreds.token, !token.isEmpty {
+                for ch in candidateChannels(site: "twitch").prefix(6) {
+                    let st = await queryTwitchChannelPoints(webView: wv, token: token, deviceId: twCreds.deviceId ?? "", channel: ch)
+                    if let slotIdx = rt.twitchSlots.firstIndex(where: { $0.channel.caseInsensitiveCompare(ch) == .orderedSame }) {
+                        st.slotStatus = "Vaga \(slotIdx + 1)"
+                    } else {
+                        st.slotStatus = st.live ? "ao vivo" : "offline"
+                    }
+                    list.append(st)
+                    let target = pane.settings.autoRedeemTwitch
+                    if !target.isEmpty, let pts = st.points, pts > 0 {
+                        let matching = st.rewards.filter {
+                            (($0["kind"] as? String) == target) &&
+                            (($0["affordable"] as? Bool) == true) &&
+                            (((($0["blocked"] as? String) ?? "").isEmpty))
+                        }
+                        if let rw = matching.last {
+                            _ = await redeemManual(
+                                side: side, site: "twitch", channel: ch,
+                                rewardId: (rw["id"] as? String) ?? "",
+                                cost: (rw["cost"] as? Int) ?? 0,
+                                title: (rw["title"] as? String) ?? "",
+                                channelId: st.channelId,
+                                prompt: (rw["prompt"] as? String) ?? "",
+                                isAuto: true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if rt.kickLogged, let wv = rt.kickSlots.first(where: { $0.webView != nil })?.webView ?? rt.kickLoginView {
+            let kkCreds = await credentials(for: pane, site: "kick")
+            if let token = kkCreds.token, !token.isEmpty {
+                for ch in candidateChannels(site: "kick").prefix(6) {
+                    let st = await queryKickChannelPoints(webView: wv, token: token, channel: ch)
+                    if let slotIdx = rt.kickSlots.firstIndex(where: { $0.channel.caseInsensitiveCompare(ch) == .orderedSame }) {
+                        st.slotStatus = "Vaga \(slotIdx + 1)"
+                    } else {
+                        st.slotStatus = st.live ? "ao vivo" : "offline"
+                    }
+                    list.append(st)
+                    let target = pane.settings.autoRedeemKick
+                    if !target.isEmpty, let pts = st.points, pts > 0 {
+                        let matching = st.rewards.filter {
+                            (($0["kind"] as? String) == target) &&
+                            (($0["affordable"] as? Bool) == true) &&
+                            (((($0["blocked"] as? String) ?? "").isEmpty))
+                        }
+                        if let rw = matching.last {
+                            _ = await redeemManual(
+                                side: side, site: "kick", channel: ch,
+                                rewardId: (rw["id"] as? String) ?? "",
+                                cost: (rw["cost"] as? Int) ?? 0,
+                                title: (rw["title"] as? String) ?? "",
+                                channelId: st.channelId,
+                                prompt: (rw["prompt"] as? String) ?? "",
+                                isAuto: true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        rt.points = list
+        onStateChanged()
+    }
+
+    private func queryTwitchChannelPoints(webView: WKWebView, token: String, deviceId: String, channel: String) async -> ChannelPointsStatus {
+        let st = ChannelPointsStatus()
+        st.site = "twitch"
+        st.channel = channel
+        let js = """
+        const headers = { 'Client-Id': clientId, 'Authorization': 'OAuth ' + token, 'Content-Type': 'application/json' };
+        if (deviceId) headers['X-Device-Id'] = deviceId;
+        const q = `query($login:String!){
+          user(login:$login){
+            id
+            stream{ id }
+            channel{
+              self{ communityPoints{ balance } }
+              communityPointsSettings{
+                customRewards{ id title prompt cost isEnabled isPaused isInStock cooldownExpiresAt }
+              }
+            }
+          }
+        }`;
+        const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify({ query: q, variables: { login } }) });
+        return await r.json();
+        """
+        guard let root = (try? await webView.callAsyncJavaScript(
+            js,
+            arguments: ["clientId": Self.twitchWebClientId, "token": token, "deviceId": deviceId, "login": channel.lowercased()],
+            in: nil, in: .page
+        )) as? [String: Any],
+        let data = root["data"] as? [String: Any],
+        let user = data["user"] as? [String: Any] else {
+            st.error = "indisponível"
+            return st
+        }
+        st.channelId = (user["id"] as? String) ?? ""
+        st.live = (user["stream"] as? [String: Any]) != nil
+        if let chObj = user["channel"] as? [String: Any] {
+            if let selfObj = chObj["self"] as? [String: Any],
+               let cp = selfObj["communityPoints"] as? [String: Any],
+               let bal = cp["balance"] as? Int {
+                st.points = bal
+            }
+            if let cps = chObj["communityPointsSettings"] as? [String: Any],
+               let rewards = cps["customRewards"] as? [[String: Any]] {
+                let bal = st.points ?? -1
+                st.rewards = rewards.compactMap { rw in
+                    guard (rw["isEnabled"] as? Bool) == true else { return nil }
+                    let title = (rw["title"] as? String) ?? ""
+                    let prompt = (rw["prompt"] as? String) ?? ""
+                    let kind = Self.classifyKind(title)
+                    guard !kind.isEmpty, (title + " " + prompt).lowercased().contains("pokeidle") else { return nil }
+                    let cost = (rw["cost"] as? Int) ?? 0
+                    let paused = (rw["isPaused"] as? Bool) ?? false
+                    let inStock = (rw["isInStock"] as? Bool) ?? true
+                    let cooldown = rw["cooldownExpiresAt"] as? String
+                    let blocked = paused ? "pausado" : (!inStock ? "esgotado" : ((cooldown != nil && !cooldown!.isEmpty) ? "cooldown" : ""))
+                    return [
+                        "id": (rw["id"] as? String) ?? "",
+                        "kind": kind,
+                        "title": title,
+                        "prompt": prompt,
+                        "cost": cost,
+                        "blocked": blocked,
+                        "affordable": bal >= cost && blocked.isEmpty
+                    ]
+                }.sorted { (($0["cost"] as? Int) ?? 0) < (($1["cost"] as? Int) ?? 0) }
+            }
+        }
+        return st
+    }
+
+    private func queryKickChannelPoints(webView: WKWebView, token: String, channel: String) async -> ChannelPointsStatus {
+        let st = ChannelPointsStatus()
+        st.site = "kick"
+        st.channel = channel
+        let js = """
+        const headers = { 'Accept': 'application/json', 'Authorization': 'Bearer ' + token };
+        const chRes = await fetch('https://kick.com/api/v2/channels/' + slug, { headers });
+        const ch = chRes.ok ? await chRes.json() : null;
+        const rwRes = await fetch('https://kick.com/api/v2/channels/' + slug + '/rewards', { headers });
+        const rw = rwRes.ok ? await rwRes.json() : null;
+        let pts = -1;
+        try {
+          const meRes = await fetch('https://kick.com/api/v2/channels/' + slug + '/points', { headers });
+          if (meRes.ok) { const mj = await meRes.json(); pts = Number(mj?.data?.points ?? mj?.points ?? -1); }
+        } catch {}
+        return { live: !!ch?.livestream, id: String(ch?.id || ''), pts, rewards: rw?.data || rw || [] };
+        """
+        guard let root = (try? await webView.callAsyncJavaScript(
+            js, arguments: ["token": token, "slug": channel.lowercased()], in: nil, in: .page
+        )) as? [String: Any] else {
+            st.error = "indisponível"
+            return st
+        }
+        st.channelId = (root["id"] as? String) ?? ""
+        st.live = (root["live"] as? Bool) ?? false
+        if let p = root["pts"] as? Int, p >= 0 { st.points = p }
+        if let rewards = root["rewards"] as? [[String: Any]] {
+            let bal = st.points ?? -1
+            st.rewards = rewards.compactMap { rw in
+                guard ((rw["is_enabled"] as? Bool) ?? true) else { return nil }
+                let title = (rw["title"] as? String) ?? ""
+                let desc = (rw["description"] as? String) ?? ""
+                let kind = Self.classifyKind(title)
+                guard !kind.isEmpty, (title + " " + desc).lowercased().contains("pokeidle") else { return nil }
+                let idVal = rw["id"].map { String(describing: $0) } ?? ""
+                let cost = (rw["cost"] as? Int) ?? 0
+                let paused = (rw["is_paused"] as? Bool) ?? false
+                let blocked = paused ? "pausado" : ""
+                return [
+                    "id": idVal,
+                    "kind": kind,
+                    "title": title,
+                    "prompt": "",
+                    "cost": cost,
+                    "blocked": blocked,
+                    "affordable": bal >= cost && blocked.isEmpty
+                ]
+            }.sorted { (($0["cost"] as? Int) ?? 0) < (($1["cost"] as? Int) ?? 0) }
+        }
+        return st
+    }
+
+    func redeemManual(side: Int, site: String, channel: String, rewardId: String, cost: Int, title: String,
+                      channelId: String, prompt: String, isAuto: Bool = false) async -> String {
+        let panes = getAccounts()
+        guard panes.indices.contains(side) else { return "Conta inválida." }
+        let pane = panes[side]
+        let rt = runtime(for: pane)
+        let creds = await credentials(for: pane, site: site)
+        guard let token = creds.token, !token.isEmpty else {
+            return "Conta não autenticada em \(site)."
+        }
+
+        if site == "twitch" {
+            guard let wv = rt.twitchSlots.first(where: { $0.webView != nil })?.webView ?? rt.twitchLoginView else {
+                return "Player Twitch não iniciado."
+            }
+            let txId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            let js = """
+            const headers = { 'Client-Id': clientId, 'Authorization': 'OAuth ' + token, 'Content-Type': 'application/json' };
+            if (deviceId) headers['X-Device-Id'] = deviceId;
+            const input = { channelID: channelId, cost: cost, prompt: promptText || null, rewardID: rewardId, title: title, transactionID: txId };
+            const q = 'mutation($i:RedeemCommunityPointsCustomRewardInput!){redeemCommunityPointsCustomReward(input:$i){redemption{id} error{code}}}';
+            const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify({ query: q, variables: { i: input } }) });
+            const j = await r.json();
+            const p = j?.data?.redeemCommunityPointsCustomReward;
+            if (p && !p.error && !j.errors) return 'ok';
+            return String(p?.error?.code || j?.errors?.[0]?.message || 'recusado');
+            """
+            let res = ((try? await wv.callAsyncJavaScript(
+                js,
+                arguments: [
+                    "clientId": Self.twitchWebClientId, "token": token, "deviceId": creds.deviceId ?? "",
+                    "channelId": channelId, "cost": cost, "title": title, "rewardId": rewardId,
+                    "txId": txId, "promptText": prompt
+                ],
+                in: nil, in: .page
+            )) as? String) ?? "falha"
+            if res == "ok" {
+                appendLog("\(pane.settings.name) [Twitch/\(channel)]\(isAuto ? " (AUTO)" : ""): Resgatou '\(title)' (-\(cost) pts)")
+                await refreshAccountPoints(side: side)
+            } else {
+                appendLog("\(pane.settings.name) [Twitch/\(channel)]: Falha '\(title)' -> \(res)")
+            }
+            return res
+        } else {
+            guard let wv = rt.kickSlots.first(where: { $0.webView != nil })?.webView ?? rt.kickLoginView else {
+                return "Player Kick não iniciado."
+            }
+            let js = """
+            const headers = { 'Accept': 'application/json', 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
+            const abc = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; let t = Date.now(), id = '';
+            for (let i = 0; i < 10; i++) { id = abc[t % 32] + id; t = Math.floor(t / 32); }
+            for (let i = 0; i < 16; i++) id += abc[Math.floor(Math.random() * 32)];
+            const r = await fetch('https://kick.com/api/v2/channels/' + slug + '/rewards/' + rewardId + '/redeem', {
+              method: 'POST', headers, body: JSON.stringify({ transaction_id: id, message: '' })
+            });
+            return r.ok ? 'ok' : ('HTTP ' + r.status);
+            """
+            let res = ((try? await wv.callAsyncJavaScript(
+                js,
+                arguments: ["token": token, "slug": channel.lowercased(), "rewardId": rewardId],
+                in: nil, in: .page
+            )) as? String) ?? "falha"
+            if res == "ok" {
+                appendLog("\(pane.settings.name) [Kick/\(channel)]\(isAuto ? " (AUTO)" : ""): Resgatou '\(title)' (-\(cost) pts)")
+                await refreshAccountPoints(side: side)
+            } else {
+                appendLog("\(pane.settings.name) [Kick/\(channel)]: Falha '\(title)' -> \(res)")
+            }
+            return res
+        }
+    }
+
+    func toSidebarState(activeCount: Int) -> [String: Any] {
+        let panes = getAccounts()
+        let count = max(1, min(panes.count, activeCount))
+        var totalPlaying = 0
+        var totalRedeemable = 0
+        let accList: [[String: Any]] = panes.prefix(count).enumerated().map { idx, pane in
+            let rt = runtimes[ObjectIdentifier(pane)]
+            let opts = pane.settings
+            let playing = (rt?.twitchSlots.filter { !$0.channel.isEmpty }.count ?? 0)
+                        + (rt?.kickSlots.filter { !$0.channel.isEmpty }.count ?? 0)
+            let redeemable = rt?.points.reduce(0) { sum, ch in
+                sum + (ch.rewards.contains(where: { ($0["affordable"] as? Bool) == true }) ? 1 : 0)
+            } ?? 0
+            if opts.livesEnabled && !opts.off {
+                totalPlaying += playing
+                totalRedeemable += redeemable
+            }
+            return [
+                "side": idx,
+                "name": opts.name,
+                "enabled": opts.livesEnabled,
+                "playing": playing,
+                "twitchLogged": rt?.twitchLogged ?? false,
+                "kickLogged": rt?.kickLogged ?? false,
+                "chestClaims": rt?.chestClaims ?? 0,
+                "autoRedeemTwitch": opts.autoRedeemTwitch,
+                "autoRedeemKick": opts.autoRedeemKick,
+                "twitchChoices": opts.twitchSlotChoices,
+                "kickChoices": opts.kickSlotChoices,
+                "twitchSlots": (rt?.twitchSlots ?? []).map { $0.toDict() },
+                "kickSlots": (rt?.kickSlots ?? []).map { $0.toDict() },
+                "channels": (rt?.points ?? []).map { $0.toDict() }
+            ]
+        }
+        return [
+            "claimChest": claimTwitchChest,
+            "twitchChannels": candidateChannels(site: "twitch"),
+            "kickChannels": candidateChannels(site: "kick"),
+            "totalPlaying": totalPlaying,
+            "totalRedeemable": totalRedeemable,
+            "log": Array(redeemLog.suffix(25).reversed()),
+            "accounts": accList
+        ]
+    }
+}

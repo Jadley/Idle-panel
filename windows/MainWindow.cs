@@ -1,15 +1,18 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
+using System.Management;
+using System.Media;
 using System.Net;
 using System.Text;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
+using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
-using System.Linq;
-using System.Media;
-using System.Threading.Tasks;
-using System.Windows.Forms;
 
 namespace PainelPokeIdle;
 
@@ -17,26 +20,49 @@ internal sealed class MainWindow : Form
 {
     private readonly LocalStore store;
     private readonly ExtensionCatalog catalog;
+    private readonly LivesManager lives;
+    private readonly AutoUpdater updater;
     private readonly AccountPane[] accounts;
     private readonly ToolStrip toolbar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top, AutoSize = false, Height = 38, Padding = new Padding(8, 4, 8, 4) };
-    private readonly ToolStripDropDownButton themeMenu = new ToolStripDropDownButton { Alignment = ToolStripItemAlignment.Right, ShowDropDownArrow = false,
-        AutoToolTip = false, AutoSize = false, Size = new Size(34, 28), DisplayStyle = ToolStripItemDisplayStyle.Text,
-        Font = Appearance.Symbols };
+    private readonly ToolStripDropDownButton themeMenu = new ToolStripDropDownButton
+    {
+        Alignment = ToolStripItemAlignment.Right,
+        ShowDropDownArrow = false,
+        AutoToolTip = false,
+        AutoSize = false,
+        Size = new Size(34, 28),
+        DisplayStyle = ToolStripItemDisplayStyle.Text,
+        Font = Appearance.Symbols
+    };
+    private readonly ToolStripLabel ramLabel = new ToolStripLabel { Alignment = ToolStripItemAlignment.Right, Padding = new Padding(4, 0, 6, 0) };
     private readonly TableLayoutPanel grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(4) };
     private readonly ToolStripButton[] countButtons = new ToolStripButton[Preferences.MaxAccounts];
     private readonly ToolStripButton layoutButton = new ToolStripButton { DisplayStyle = ToolStripItemDisplayStyle.Text, Padding = new Padding(4, 0, 4, 0) };
+    private readonly ToolStripButton zoomButton = new ToolStripButton { DisplayStyle = ToolStripItemDisplayStyle.Text, Padding = new Padding(4, 0, 4, 0) };
+    private readonly ToolStripButton ultraButton = new ToolStripButton { Text = "⚡ ULTRA", DisplayStyle = ToolStripItemDisplayStyle.Text, Padding = new Padding(4, 0, 4, 0), ToolTipText = "Modo ULTRA Economia em todas as contas" };
+    private readonly ToolStripButton motionButton = new ToolStripButton { Text = "🎬 Menos anim.", DisplayStyle = ToolStripItemDisplayStyle.Text, Padding = new Padding(4, 0, 4, 0), ToolTipText = "Cortar animações contínuas para economizar CPU/GPU" };
+    private readonly ToolStripButton echoButton = new ToolStripButton { Text = "🪞 Eco", DisplayStyle = ToolStripItemDisplayStyle.Text, Padding = new Padding(4, 0, 4, 0), ToolTipText = "Repetir cliques reais de uma conta nas outras (bloqueado em áreas de Orbs/Carteira)" };
+    private readonly ToolStripButton livesButton = new ToolStripButton { Text = "📺 Lives", DisplayStyle = ToolStripItemDisplayStyle.Text, Padding = new Padding(4, 0, 4, 0), ToolTipText = "Abrir Central de Lives Twitch & Kick" };
+    private readonly ToolStripButton updateButton = new ToolStripButton { Alignment = ToolStripItemAlignment.Right, Text = "🔄 Update", DisplayStyle = ToolStripItemDisplayStyle.Text, Padding = new Padding(4, 0, 4, 0), ToolTipText = "Verificar e instalar atualizações direto do GitHub" };
+
+    private readonly Timer echoTimer = new Timer { Interval = 260 };
+    private readonly Timer memoryTimer = new Timer { Interval = 5000 };
     private WebView2 sidebarView;
     private bool sidebarReady;
     private object wishlistData;
     private DateTime wishlistFetchedAt = DateTime.MinValue;
-    private readonly JavaScriptSerializer json = new JavaScriptSerializer();
+    private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
     private Appearance palette;
-    private readonly Panel sidebar = new Panel { Width = 315, Dock = DockStyle.Left, Padding = Padding.Empty };
+    private readonly Panel sidebar = new Panel { Width = 330, Dock = DockStyle.Left, Padding = Padding.Empty };
     private readonly NotifyIcon notifier = new NotifyIcon { Icon = SystemIcons.Application, Text = "IdlePanel", Visible = true };
     private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
     private FormWindowState lastActiveWindowState = FormWindowState.Maximized;
     private bool allowExit;
     private bool trayHintShown;
+    private bool echoEnabled;
+    private bool echoBusy;
+    private long memoryMb;
+    private string requestedSidebarTab = "";
     private bool editing;
     private bool ready;
 
@@ -44,22 +70,35 @@ internal sealed class MainWindow : Form
     {
         this.store = store;
         catalog = new ExtensionCatalog(store);
+        lives = new LivesManager(store, RefreshSidebar);
+        updater = new AutoUpdater(() =>
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) BeginInvoke(new Action(OnUpdaterStateChanged));
+            else OnUpdaterStateChanged();
+        }, ForceExit);
         Text = "IdlePanel";
+        KeyPreview = true;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         notifier.Icon = Icon;
         StartPosition = FormStartPosition.CenterScreen;
-        Size = new Size(1380, 800);
+        Size = new Size(1420, 840);
         MinimumSize = new Size(780, 440);
         WindowState = FormWindowState.Maximized;
         Font = SystemFonts.MessageBoxFont;
+
         foreach (var pair in new[] { ("system", "Sistema"), ("light", "Claro"), ("dark", "Escuro") })
         {
             var item = themeMenu.DropDownItems.Add(pair.Item2, null, (_, __) => SelectAppearance(pair.Item1));
             item.Tag = pair.Item1;
             item.Font = Font;
         }
+        updateButton.Click += async (_, __) => await updater.TriggerInteractiveAsync(this);
         toolbar.Items.Add(themeMenu);
-        toolbar.Items.Add("☰  Sessões e monitor", null, (_, __) =>
+        toolbar.Items.Add(updateButton);
+        toolbar.Items.Add(ramLabel);
+
+        toolbar.Items.Add("☰  Painel", null, (_, __) =>
         {
             sidebar.Visible = !sidebar.Visible;
             store.Data.Sidebar = sidebar.Visible;
@@ -75,18 +114,46 @@ internal sealed class MainWindow : Form
             countButtons[i] = btn;
             toolbar.Items.Add(btn);
         }
-        layoutButton.Click += (_, __) => ToggleLayoutMode();
+        layoutButton.Click += (_, __) => CycleLayoutMode();
         toolbar.Items.Add(layoutButton);
 
+        zoomButton.Click += (_, __) => OpenZoomMenu();
+        toolbar.Items.Add(zoomButton);
+
+        toolbar.Items.Add(new ToolStripSeparator());
+        ultraButton.Click += async (_, __) => await SetUltraAsync(!store.Data.Ultra);
+        motionButton.Click += async (_, __) => await SetReduceMotionAsync(!store.Data.ReduceMotion);
+        echoButton.Click += async (_, __) => await SetEchoAsync(!echoEnabled);
+        livesButton.Click += (_, __) =>
+        {
+            if (!sidebar.Visible)
+            {
+                sidebar.Visible = true;
+                store.Data.Sidebar = true;
+                SaveOrShowError();
+            }
+            requestedSidebarTab = "lives";
+            RefreshSidebar();
+            requestedSidebarTab = "";
+        };
+        toolbar.Items.Add(ultraButton);
+        toolbar.Items.Add(motionButton);
+        toolbar.Items.Add(echoButton);
+        toolbar.Items.Add(livesButton);
+
         accounts = Enumerable.Range(0, Preferences.MaxAccounts)
-            .Select(i => new AccountPane(i, store, catalog, Notify, RefreshSidebar)).ToArray();
+            .Select(i => new AccountPane(i, store, catalog, Notify, RefreshSidebar, ToggleFocusAccount, lives.UpdateOfficialStreamers))
+            .ToArray();
         RebuildGrid();
+        ApplyCurrentZoomToPanes();
+
         Controls.Add(grid);
         Controls.Add(sidebar);
         Controls.Add(toolbar);
         sidebar.Visible = store.Data.Sidebar;
         SetupTrayMenu();
         ApplyAppearance();
+
         notifier.DoubleClick += (_, __) => RestoreFromTray();
         notifier.MouseClick += (_, e) =>
         {
@@ -96,35 +163,267 @@ internal sealed class MainWindow : Form
         {
             if (WindowState != FormWindowState.Minimized) lastActiveWindowState = WindowState;
         };
+
+        echoTimer.Tick += async (_, __) => await PumpEchoClicksAsync();
+        memoryTimer.Tick += (_, __) => UpdateMemoryUsage();
+        memoryTimer.Start();
+        UpdateMemoryUsage();
+
         Shown += async (_, __) =>
         {
             try { catalog.InstallBundled(); }
-            catch (Exception e) { MessageBox.Show(this, e.Message, "Extensão /hunt"); }
+            catch (Exception e) { MessageBox.Show(this, e.Message, "Extensões embutidas"); }
             var sidebarLoading = StartSidebarAsync();
             await Task.WhenAll(accounts.Take(store.Data.ScreenCount).Select(a => a.StartAsync()));
-            if (!IsDisposed) { ready = true; RefreshSidebar(); }
+            lives.Start();
+            if (!IsDisposed) { ready = true; OnUpdaterStateChanged(); }
             await sidebarLoading;
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(5000);
+                if (!IsDisposed) BeginInvoke(new Action(() => _ = updater.CheckForUpdatesAsync(manual: false)));
+            });
         };
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.F11)
+        {
+            ToggleFullscreen();
+            return true;
+        }
+        if ((keyData & Keys.Control) == Keys.Control)
+        {
+            Keys bare = keyData & ~Keys.Control & ~Keys.Shift;
+            if (bare == Keys.Oemplus || bare == Keys.Add) { StepZoom(1); return true; }
+            if (bare == Keys.OemMinus || bare == Keys.Subtract) { StepZoom(-1); return true; }
+            if (bare == Keys.D0 || bare == Keys.NumPad0) { SetZoom(1.0); return true; }
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private void ToggleFullscreen()
+    {
+        if (FormBorderStyle == FormBorderStyle.None)
+        {
+            FormBorderStyle = FormBorderStyle.Sizable;
+            WindowState = FormWindowState.Maximized;
+        }
+        else
+        {
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.None;
+            Bounds = Screen.FromControl(this).Bounds;
+        }
+    }
+
+    private void UpdateMemoryUsage()
+    {
+        Task.Run(() =>
+        {
+            try
+            {
+                int myPid = Process.GetCurrentProcess().Id;
+                long bytes = Process.GetCurrentProcess().WorkingSet64;
+                foreach (var p in Process.GetProcessesByName("msedgewebview2"))
+                {
+                    try { bytes += p.WorkingSet64; }
+                    catch { }
+                    finally { p.Dispose(); }
+                }
+                long mb = Math.Max(1, bytes / (1024 * 1024));
+                memoryMb = mb;
+                if (!IsDisposed && IsHandleCreated)
+                    BeginInvoke(new Action(() => { if (!IsDisposed) ramLabel.Text = $"RAM {mb} MB"; }));
+            }
+            catch { }
+        });
     }
 
     internal async Task SetScreenCountAsync(int count)
     {
         if (count < 1 || count > Preferences.MaxAccounts) return;
         store.Data.ScreenCount = count;
+        if (store.Data.LayoutMode == "focus" && store.Data.FocusedIndex >= count)
+        {
+            store.Data.LayoutMode = store.Data.LayoutBeforeFocus;
+            store.Data.FocusedIndex = -1;
+            store.Data.Zoom = store.Data.ZoomOutsideFocus;
+        }
         SaveOrShowError();
         RebuildGrid();
+        ApplyCurrentZoomToPanes();
         UpdateToolbarState();
         if (IsHandleCreated)
+        {
             await Task.WhenAll(accounts.Take(count).Select(a => a.StartAsync()));
+            if (echoEnabled)
+                await Task.WhenAll(accounts.Take(count).Select(a => a.SetEchoEnabledAsync(true)));
+            await lives.SyncAccountsAsync();
+        }
         RefreshSidebar();
     }
 
-    internal void ToggleLayoutMode()
+    internal void ToggleFocusAccount(int accountIndex)
     {
-        store.Data.LayoutMode = store.Data.LayoutMode == "cols" ? "grid" : "cols";
+        int count = store.Data.ScreenCount;
+        if (accountIndex < 0 || accountIndex >= count) return;
+        if (store.Data.LayoutMode == "focus" && store.Data.FocusedIndex == accountIndex)
+        {
+            store.Data.LayoutMode = store.Data.LayoutBeforeFocus == "cols" ? "cols" : "grid";
+            store.Data.FocusedIndex = -1;
+            store.Data.Zoom = store.Data.ZoomOutsideFocus;
+        }
+        else
+        {
+            if (store.Data.LayoutMode != "focus")
+            {
+                store.Data.LayoutBeforeFocus = store.Data.LayoutMode == "cols" ? "cols" : "grid";
+                store.Data.ZoomOutsideFocus = store.Data.Zoom;
+                store.Data.Zoom = 1.0;
+            }
+            store.Data.LayoutMode = "focus";
+            store.Data.FocusedIndex = accountIndex;
+        }
         SaveOrShowError();
         RebuildGrid();
+        ApplyCurrentZoomToPanes();
+        foreach (var p in accounts) p.ApplyOptions();
+        RefreshSidebar();
+    }
+
+    internal void CycleLayoutMode()
+    {
+        int count = store.Data.ScreenCount;
+        if (store.Data.LayoutMode == "focus")
+        {
+            store.Data.LayoutMode = store.Data.LayoutBeforeFocus == "cols" ? "cols" : "grid";
+            store.Data.FocusedIndex = -1;
+            store.Data.Zoom = store.Data.ZoomOutsideFocus;
+        }
+        else if (count == 2)
+        {
+            store.Data.StackedTwo = !store.Data.StackedTwo;
+        }
+        else
+        {
+            store.Data.LayoutMode = store.Data.LayoutMode == "cols" ? "grid" : "cols";
+            store.Data.LayoutBeforeFocus = store.Data.LayoutMode;
+        }
+        SaveOrShowError();
+        RebuildGrid();
+        ApplyCurrentZoomToPanes();
+        foreach (var p in accounts) p.ApplyOptions();
+        RefreshSidebar();
+    }
+
+    private void SetZoom(double level)
+    {
+        store.Data.Zoom = Preferences.ClosestZoom(level);
+        if (store.Data.LayoutMode != "focus") store.Data.ZoomOutsideFocus = store.Data.Zoom;
+        SaveOrShowError();
+        ApplyCurrentZoomToPanes();
         UpdateToolbarState();
+        RefreshSidebar();
+    }
+
+    private void StepZoom(int dir)
+    {
+        double cur = store.Data.Zoom;
+        double next = dir > 0
+            ? Preferences.ZoomLevels.FirstOrDefault(z => z > cur + 0.001)
+            : Preferences.ZoomLevels.Reverse().FirstOrDefault(z => z < cur - 0.001);
+        if (next <= 0) next = dir > 0 ? Preferences.ZoomLevels.Last() : Preferences.ZoomLevels.First();
+        SetZoom(next);
+    }
+
+    private void ApplyCurrentZoomToPanes()
+    {
+        double z = store.Data.Zoom;
+        foreach (var pane in accounts) pane.ApplyZoom(z);
+    }
+
+    private void OpenZoomMenu()
+    {
+        var menu = new ContextMenuStrip { Renderer = palette.Renderer(), ForeColor = palette.Ink, BackColor = palette.Surface };
+        foreach (double level in Preferences.ZoomLevels)
+        {
+            double captured = level;
+            var item = new ToolStripMenuItem($"{Math.Round(level * 100)}%")
+            {
+                Checked = Math.Abs(level - store.Data.Zoom) < 0.005
+            };
+            item.Click += (_, __) => SetZoom(captured);
+            menu.Items.Add(item);
+        }
+        menu.Closed += (_, __) => BeginInvoke(new Action(menu.Dispose));
+        menu.Show(toolbar, new Point(zoomButton.Bounds.Left, zoomButton.Bounds.Bottom));
+    }
+
+    private async Task SetUltraAsync(bool on)
+    {
+        store.Data.Ultra = on;
+        SaveOrShowError();
+        UpdateToolbarState();
+        await Task.WhenAll(accounts.Take(store.Data.ScreenCount).Select(a => a.ApplyUltraAsync(on)));
+        RefreshSidebar();
+    }
+
+    private async Task SetReduceMotionAsync(bool reduce)
+    {
+        store.Data.ReduceMotion = reduce;
+        SaveOrShowError();
+        UpdateToolbarState();
+        await Task.WhenAll(accounts.Take(store.Data.ScreenCount).Select(a => a.ApplyReduceMotionAsync(reduce)));
+        RefreshSidebar();
+    }
+
+    private async Task SetEchoAsync(bool on)
+    {
+        echoEnabled = on;
+        if (on) echoTimer.Start();
+        else echoTimer.Stop();
+        UpdateToolbarState();
+        await Task.WhenAll(accounts.Take(store.Data.ScreenCount).Select(a => a.SetEchoEnabledAsync(on)));
+        RefreshSidebar();
+    }
+
+    private async Task PumpEchoClicksAsync()
+    {
+        if (!echoEnabled || echoBusy || IsDisposed) return;
+        echoBusy = true;
+        try
+        {
+            int count = store.Data.ScreenCount;
+            for (int i = 0; i < count; i++)
+            {
+                var clicks = await accounts[i].DrainEchoClicksAsync();
+                if (clicks.Length == 0) continue;
+                foreach (var click in clicks)
+                {
+                    var targets = Enumerable.Range(0, count)
+                        .Where(t => t != i && !accounts[t].Options.Off)
+                        .Select(t => accounts[t].ReplayEchoClickAsync(click));
+                    await Task.WhenAll(targets);
+                }
+            }
+        }
+        catch { }
+        finally { echoBusy = false; }
+    }
+
+    private void SwapAccounts(int a, int b)
+    {
+        if (a < 0 || b < 0 || a >= accounts.Length || b >= accounts.Length || a == b) return;
+        (store.Data.Accounts[a], store.Data.Accounts[b]) = (store.Data.Accounts[b], store.Data.Accounts[a]);
+        (accounts[a], accounts[b]) = (accounts[b], accounts[a]);
+        if (store.Data.FocusedIndex == a) store.Data.FocusedIndex = b;
+        else if (store.Data.FocusedIndex == b) store.Data.FocusedIndex = a;
+
+        for (int i = 0; i < accounts.Length; i++) accounts[i].UpdateSlotIndex(i);
+        SaveOrShowError();
+        RebuildGrid();
         RefreshSidebar();
     }
 
@@ -133,18 +432,46 @@ internal sealed class MainWindow : Form
         int count = store.Data.ScreenCount;
         for (int i = 0; i < countButtons.Length; i++)
             if (countButtons[i] != null) countButtons[i].Checked = (i + 1) == count;
-        layoutButton.Visible = count > 2;
-        bool cols = store.Data.LayoutMode == "cols";
-        layoutButton.Text = cols ? "▥ Colunas" : "⊞ Grade 2×2";
-        layoutButton.ToolTipText = cols ? "Alternar para grade 2×2" : "Alternar para colunas lado a lado";
+
+        if (store.Data.LayoutMode == "focus")
+        {
+            layoutButton.Visible = true;
+            layoutButton.Checked = true;
+            layoutButton.Text = $"⛶ Foco 0{store.Data.FocusedIndex + 1} (Voltar)";
+            layoutButton.ToolTipText = "Sair da conta ampliada e voltar ao layout anterior";
+        }
+        else if (count == 2)
+        {
+            layoutButton.Visible = true;
+            layoutButton.Checked = store.Data.StackedTwo;
+            layoutButton.Text = store.Data.StackedTwo ? "⊟ Empilhadas" : "▥ Lado a lado";
+            layoutButton.ToolTipText = "Alternar entre lado a lado e duas contas empilhadas";
+        }
+        else
+        {
+            layoutButton.Visible = count > 2;
+            layoutButton.Checked = false;
+            bool cols = store.Data.LayoutMode == "cols";
+            layoutButton.Text = cols ? "▥ Colunas" : "⊞ Grade 2×2";
+            layoutButton.ToolTipText = cols ? "Alternar para grade 2×2" : "Alternar para colunas lado a lado";
+        }
+
+        zoomButton.Text = $"🔍 {Math.Round(store.Data.Zoom * 100)}%";
+        zoomButton.ToolTipText = "Ajustar zoom das telas (Ctrl+ / Ctrl- / Ctrl+0)";
+        ultraButton.Checked = store.Data.Ultra;
+        motionButton.Checked = store.Data.ReduceMotion;
+        echoButton.Checked = echoEnabled;
     }
 
     private void RebuildGrid()
     {
         int count = Math.Max(1, Math.Min(Preferences.MaxAccounts, store.Data.ScreenCount));
-        bool useGrid = count >= 3 && store.Data.LayoutMode != "cols";
-        int cols = count == 1 ? 1 : useGrid ? 2 : count;
-        int rows = useGrid ? 2 : 1;
+        bool isFocus = store.Data.LayoutMode == "focus" && store.Data.FocusedIndex >= 0 && store.Data.FocusedIndex < count;
+        bool isStackedTwo = !isFocus && count == 2 && store.Data.StackedTwo;
+        bool useGrid = !isFocus && count >= 3 && store.Data.LayoutMode != "cols";
+
+        int cols = isFocus ? 1 : isStackedTwo ? 1 : (count == 1 ? 1 : useGrid ? 2 : count);
+        int rows = isFocus ? 1 : isStackedTwo ? 2 : (useGrid ? 2 : 1);
 
         grid.SuspendLayout();
         grid.Controls.Clear();
@@ -158,21 +485,72 @@ internal sealed class MainWindow : Form
         for (int i = 0; i < accounts.Length; i++)
         {
             var pane = accounts[i];
-            if (i < count)
+            bool enabledInDeck = i < count;
+            pane.ActiveInGrid = enabledInDeck;
+
+            if (!enabledInDeck)
             {
-                pane.ActiveInGrid = true;
+                pane.Visible = false;
+                continue;
+            }
+
+            if (isFocus)
+            {
+                if (i == store.Data.FocusedIndex)
+                {
+                    pane.Visible = true;
+                    grid.Controls.Add(pane, 0, 0);
+                    grid.SetColumnSpan(pane, 1);
+                }
+                else
+                {
+                    pane.Visible = false; // Continua rodando em background (ActiveInGrid == true)
+                }
+            }
+            else if (isStackedTwo)
+            {
+                pane.Visible = true;
+                grid.Controls.Add(pane, 0, i);
+                grid.SetColumnSpan(pane, 1);
+            }
+            else
+            {
+                pane.Visible = true;
                 int col = useGrid ? (i % 2) : i;
                 int row = useGrid ? (i / 2) : 0;
                 grid.Controls.Add(pane, col, row);
                 grid.SetColumnSpan(pane, (useGrid && count == 3 && i == 2) ? 2 : 1);
             }
-            else
-            {
-                pane.ActiveInGrid = false;
-            }
         }
         grid.ResumeLayout(true);
         UpdateToolbarState();
+    }
+
+    private void OnUpdaterStateChanged()
+    {
+        if (IsDisposed) return;
+        if (updater.Downloading)
+        {
+            updateButton.Text = "⏳ Atualizando…";
+            updateButton.Checked = true;
+        }
+        else if (updater.Checking)
+        {
+            updateButton.Text = "🔄 Checando…";
+            updateButton.Checked = false;
+        }
+        else if (updater.UpdateAvailable)
+        {
+            updateButton.Text = $"⬆️ Update ({updater.LatestLabel})";
+            updateButton.Checked = true;
+        }
+        else
+        {
+            updateButton.Text = $"🔄 v{updater.CurrentVersion}";
+            updateButton.Checked = false;
+        }
+        updateButton.ToolTipText = updater.StatusText + " · Clique para verificar/atualizar pelo GitHub";
+        RefreshSidebar();
     }
 
     internal void SelectAppearance(string choice)
@@ -188,6 +566,7 @@ internal sealed class MainWindow : Form
         palette = new Appearance(store.Data.Theme);
         BackColor = sidebar.BackColor = grid.BackColor = toolbar.BackColor = palette.Rail;
         ForeColor = toolbar.ForeColor = palette.Ink;
+        ramLabel.ForeColor = palette.Muted;
         sidebar.Invalidate(true);
         toolbar.Renderer = palette.Renderer();
         themeMenu.DropDown.BackColor = palette.Surface;
@@ -202,6 +581,7 @@ internal sealed class MainWindow : Form
         trayMenu.ForeColor = palette.Ink;
         palette.TitleBar(this);
         foreach (var pane in accounts) pane.ApplyAppearance(palette);
+        lives.ApplyAppearance(palette);
         RefreshSidebar();
     }
 
@@ -233,6 +613,7 @@ internal sealed class MainWindow : Form
         try { store.Save(); }
         catch (Exception e) { MessageBox.Show(this, e.Message, "Não foi possível salvar as preferências"); }
     }
+
     private async Task StartSidebarAsync()
     {
         sidebarReady = false;
@@ -298,21 +679,44 @@ internal sealed class MainWindow : Form
         public string id { get; set; }
         public int y { get; set; }
         public int side { get; set; }
+        public int targetSide { get; set; }
+        public double zoom { get; set; }
         public string kind { get; set; }
         public int itemId { get; set; }
         public int qty { get; set; }
+
+        // Recompra Inteligente
         public bool autoBalls { get; set; }
         public int ballId { get; set; }
         public int minBalls { get; set; }
-        public int buyBallsQty { get; set; }
+        public int keepBalls { get; set; }
         public bool autoPotions { get; set; }
         public int potionId { get; set; }
         public int minPotions { get; set; }
-        public int buyPotionsQty { get; set; }
+        public int keepPotions { get; set; }
+        public bool potionFirst { get; set; }
         public bool autoRevives { get; set; }
         public int reviveId { get; set; }
         public int minRevives { get; set; }
-        public int buyRevivesQty { get; set; }
+        public int keepRevives { get; set; }
+        public long goldFloor { get; set; }
+
+        // Lives Twitch & Kick
+        public bool enabled { get; set; }
+        public bool claimChest { get; set; }
+        public string site { get; set; }
+        public string channel { get; set; }
+        public string channelId { get; set; }
+        public string rewardId { get; set; }
+        public string title { get; set; }
+        public string prompt { get; set; }
+        public int cost { get; set; }
+        public string autoRedeemTwitch { get; set; }
+        public string autoRedeemKick { get; set; }
+        public string[] twitchChoices { get; set; }
+        public string[] kickChoices { get; set; }
+        public string extraTwitch { get; set; }
+        public string extraKick { get; set; }
     }
 
     private async Task EnsureWishlistAsync(bool force = false)
@@ -343,33 +747,137 @@ internal sealed class MainWindow : Form
         }
         if (m.action == "session" && int.TryParse(m.id, out int side) && side >= 0 && side < accounts.Length)
         { Configure(accounts[side]); return; }
-        if (m.action == "buy" && m.side >= 0 && m.side < accounts.Length)
-        { _ = accounts[m.side].BuyFromShopAsync(m.kind, m.itemId, m.qty); return; }
-        if (m.action == "autobuy" && m.side >= 0 && m.side < accounts.Length)
+
+        switch (m.action)
         {
-            var o = accounts[m.side].Options;
-            o.AutoBuyBalls = m.autoBalls;
-            if (m.ballId > 0) o.BallId = m.ballId;
-            if (m.minBalls >= 0) o.MinBalls = m.minBalls;
-            if (m.buyBallsQty > 0) o.BuyBallsQty = m.buyBallsQty;
-            o.AutoBuyPotions = m.autoPotions;
-            if (m.potionId > 0) o.PotionId = m.potionId;
-            if (m.minPotions >= 0) o.MinPotions = m.minPotions;
-            if (m.buyPotionsQty > 0) o.BuyPotionsQty = m.buyPotionsQty;
-            o.AutoBuyRevives = m.autoRevives;
-            if (m.reviveId > 0) o.ReviveId = m.reviveId;
-            if (m.minRevives >= 0) o.MinRevives = m.minRevives;
-            if (m.buyRevivesQty > 0) o.BuyRevivesQty = m.buyRevivesQty;
-            SaveOrShowError();
-            RefreshSidebar();
-            return;
+            case "focus":
+                if (int.TryParse(m.id, out int fIdx)) ToggleFocusAccount(fIdx);
+                return;
+            case "stack":
+                store.Data.StackedTwo = !store.Data.StackedTwo;
+                SaveOrShowError();
+                RebuildGrid();
+                RefreshSidebar();
+                return;
+            case "zoom":
+                if (m.zoom > 0) SetZoom(m.zoom);
+                return;
+            case "ultra":
+                _ = SetUltraAsync(!store.Data.Ultra);
+                return;
+            case "motion":
+                _ = SetReduceMotionAsync(!store.Data.ReduceMotion);
+                return;
+            case "echo":
+                _ = SetEchoAsync(!echoEnabled);
+                return;
+            case "updateCheck":
+                _ = updater.CheckForUpdatesAsync(manual: true);
+                return;
+            case "updateNow":
+                BeginInvoke(new Action(async () => await updater.TriggerInteractiveAsync(this)));
+                return;
+            case "mute":
+                if (m.side >= 0 && m.side < accounts.Length) accounts[m.side].ToggleMute();
+                return;
+            case "power":
+                if (m.side >= 0 && m.side < accounts.Length)
+                {
+                    int pSide = m.side;
+                    BeginInvoke(new Action(async () =>
+                    {
+                        await accounts[pSide].SetOffAsync(!accounts[pSide].Options.Off);
+                        await lives.SyncAccountsAsync();
+                    }));
+                }
+                return;
+            case "swap":
+                SwapAccounts(m.side, m.targetSide);
+                return;
+            case "reloadAccount":
+                if (m.side >= 0 && m.side < accounts.Length) _ = accounts[m.side].ReloadAsync();
+                return;
+            case "buy":
+                if (m.side >= 0 && m.side < accounts.Length)
+                    _ = accounts[m.side].BuyFromShopAsync(m.kind, m.itemId, m.qty);
+                return;
+            case "autobuy":
+                if (m.side >= 0 && m.side < accounts.Length)
+                {
+                    var o = accounts[m.side].Options;
+                    o.AutoBuyBalls = m.autoBalls;
+                    if (m.ballId > 0) o.BallId = m.ballId;
+                    if (m.minBalls >= 0) o.MinBalls = m.minBalls;
+                    if (m.keepBalls >= 0) o.KeepBalls = Math.Max(o.MinBalls, m.keepBalls);
+
+                    o.AutoBuyPotions = m.autoPotions;
+                    o.PotionId = m.potionId >= 0 ? m.potionId : 0;
+                    if (m.minPotions >= 0) o.MinPotions = m.minPotions;
+                    if (m.keepPotions >= 0) o.KeepPotions = Math.Max(o.MinPotions, m.keepPotions);
+                    o.PotionFirst = m.potionFirst;
+
+                    o.AutoBuyRevives = m.autoRevives;
+                    if (m.reviveId > 0) o.ReviveId = m.reviveId;
+                    if (m.minRevives >= 0) o.MinRevives = m.minRevives;
+                    if (m.keepRevives >= 0) o.KeepRevives = Math.Max(o.MinRevives, m.keepRevives);
+
+                    o.GoldFloor = Math.Max(0, m.goldFloor);
+                    SaveOrShowError();
+                    accounts[m.side].ApplyOptions();
+                    RefreshSidebar();
+                }
+                return;
+            case "refreshMarket":
+                _ = EnsureWishlistAsync(true);
+                foreach (var pane in accounts.Take(store.Data.ScreenCount)) _ = pane.RefreshMarketAsync();
+                return;
+            case "livesToggleAccount":
+                if (m.side >= 0 && m.side < accounts.Length)
+                {
+                    accounts[m.side].Options.LivesEnabled = m.enabled;
+                    SaveOrShowError();
+                    accounts[m.side].ApplyOptions();
+                    _ = lives.SyncAccountsAsync();
+                }
+                return;
+            case "livesOpenWindow":
+                if (m.side >= 0 && m.side < accounts.Length)
+                    _ = lives.ShowLivesWindowAsync(m.side, m.id);
+                return;
+            case "livesSaveConfig":
+                store.Data.ClaimTwitchChest = m.claimChest;
+                if (!string.IsNullOrWhiteSpace(m.extraTwitch))
+                    store.Data.TwitchChannels = ParseChannelList(m.extraTwitch);
+                if (!string.IsNullOrWhiteSpace(m.extraKick))
+                    store.Data.KickChannels = ParseChannelList(m.extraKick);
+                if (m.side >= 0 && m.side < accounts.Length)
+                {
+                    var lo = accounts[m.side].Options;
+                    lo.AutoRedeemTwitch = m.autoRedeemTwitch ?? "";
+                    lo.AutoRedeemKick = m.autoRedeemKick ?? "";
+                    if (m.twitchChoices != null && m.twitchChoices.Length > 0) lo.TwitchSlotChoices = m.twitchChoices;
+                    if (m.kickChoices != null && m.kickChoices.Length > 0) lo.KickSlotChoices = m.kickChoices;
+                }
+                SaveOrShowError();
+                _ = lives.SyncAccountsAsync();
+                return;
+            case "livesRefreshPoints":
+                if (m.side >= 0 && m.side < accounts.Length)
+                    _ = lives.RefreshAccountPointsAsync(m.side);
+                return;
+            case "livesRedeem":
+                if (m.side >= 0 && m.side < accounts.Length)
+                {
+                    BeginInvoke(new Action(async () =>
+                    {
+                        string res = await lives.RedeemManualAsync(m.side, m.site, m.channel, m.rewardId, m.cost, m.title, m.channelId, m.prompt);
+                        if (res != "ok" && !IsDisposed)
+                            MessageBox.Show(this, res, "Resgate de Pontos", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }));
+                }
+                return;
         }
-        if (m.action == "refreshMarket")
-        {
-            _ = EnsureWishlistAsync(true);
-            foreach (var pane in accounts.Take(store.Data.ScreenCount)) _ = pane.RefreshMarketAsync();
-            return;
-        }
+
         if (!ready || editing) return;
         switch (m.action)
         {
@@ -378,7 +886,7 @@ internal sealed class MainWindow : Form
                 if (int.TryParse(m.id, out int sc)) _ = SetScreenCountAsync(sc);
                 break;
             case "layout":
-                ToggleLayoutMode();
+                CycleLayoutMode();
                 break;
             case "extension":
                 if (Guid.TryParse(m.id, out var key) && store.Data.Addons.FirstOrDefault(a => a.Key == key) is Addon addon)
@@ -392,6 +900,17 @@ internal sealed class MainWindow : Form
         }
     }
 
+    private static string[] ParseChannelList(string text)
+    {
+        var list = new List<string>();
+        foreach (var raw in (text ?? "").Split(new[] { '\r', '\n', ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string c = LivesManager.NormalizeChannel(raw);
+            if (!string.IsNullOrEmpty(c) && !list.Contains(c)) list.Add(c);
+        }
+        return list.ToArray();
+    }
+
     private string ExtensionErrors() => string.Join(Environment.NewLine, accounts.Take(store.Data.ScreenCount).Where(a => a.ExtensionError.Length > 0)
         .Select(a => a.Options.Name + ": " + a.ExtensionError));
 
@@ -400,21 +919,48 @@ internal sealed class MainWindow : Form
         var view = sidebarView;
         if (!sidebarReady || IsDisposed || view == null || view.IsDisposed) return;
         int activeCount = Math.Max(1, Math.Min(Preferences.MaxAccounts, store.Data.ScreenCount));
-        var state = new {
+        var state = new
+        {
             theme = palette.Dark ? "dark" : "light",
             screenCount = activeCount,
             layoutMode = store.Data.LayoutMode,
+            stackedTwo = store.Data.StackedTwo,
+            focusedIndex = store.Data.FocusedIndex,
+            zoom = store.Data.Zoom,
+            ultra = store.Data.Ultra,
+            reduceMotion = store.Data.ReduceMotion,
+            echo = echoEnabled,
+            memoryMb,
+            switchTab = requestedSidebarTab,
             wishlist = wishlistData,
-            accounts = accounts.Take(activeCount).Select(a => new {
+            update = updater.GetSidebarState(),
+            lives = lives.GetStateForSidebar(),
+            accounts = accounts.Take(activeCount).Select((a, idx) => new
+            {
+                index = idx,
                 name = a.Options.Name,
+                off = a.Options.Off,
+                muted = a.Options.Muted,
+                focused = store.Data.LayoutMode == "focus" && store.Data.FocusedIndex == idx,
                 reload = a.Options.AutoReload,
                 options = a.Options,
                 telemetry = a.Telemetry
             }).ToArray(),
-            addons = store.Data.Addons.Select(a => new { id = a.Key.ToString(), name = a.Name, enabled = a.Enabled,
-                disabled = !ready || editing, error = a.Removing,
-                hint = a.Removing ? "Removendo" : a.Enabled ? "Ativa em todas as sessões" : "Desativada" }).ToArray(),
-            available = true, canAdd = ready && !editing, note = "", errors = ready && !editing && ExtensionErrors().Length > 0
+            addons = store.Data.Addons.Select(a => new
+            {
+                id = a.Key.ToString(),
+                name = a.Name,
+                enabled = a.Enabled,
+                disabled = !ready || editing,
+                error = a.Removing,
+                hint = a.Removing ? "Removendo" : a.Enabled
+                    ? (ExtensionCatalog.IsHuntFamily(a) ? "Ativa em todas as sessões (alterna automaticamente com a outra /hunt)" : "Ativa em todas as sessões")
+                    : "Desativada"
+            }).ToArray(),
+            available = true,
+            canAdd = ready && !editing,
+            note = "",
+            errors = ready && !editing && ExtensionErrors().Length > 0
         };
         try { view.CoreWebView2.PostWebMessageAsJson(json.Serialize(state)); }
         catch (InvalidOperationException) { ShowSidebarRetry(view); }
@@ -423,8 +969,15 @@ internal sealed class MainWindow : Form
 
     private void Configure(AccountPane pane)
     {
-        using var box = new Form { Text = "Configurar sessão", StartPosition = FormStartPosition.CenterParent,
-            ClientSize = new Size(300, 166), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
+        using var box = new Form
+        {
+            Text = "Configurar sessão",
+            StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(300, 166),
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false
+        };
         var name = new TextBox { Text = pane.Options.Name, MaxLength = 48, Bounds = new Rectangle(12, 34, 275, 24) };
         var alerts = new CheckBox { Text = "Alertas de queda", Checked = pane.Options.Alerts, Bounds = new Rectangle(12, 65, 275, 22) };
         var reload = new CheckBox { Text = "Recarregar após uma queda", Checked = pane.Options.AutoReload, Bounds = new Rectangle(12, 91, 275, 22) };
@@ -445,13 +998,14 @@ internal sealed class MainWindow : Form
         pane.ApplyOptions();
         RefreshSidebar();
     }
+
     private void OpenExtensionMenu(Addon addon, int y)
     {
         var menu = new ContextMenuStrip { Renderer = palette.Renderer(), ForeColor = palette.Ink, BackColor = palette.Surface };
         if (!addon.Removing)
         {
             menu.Items.Add(addon.Enabled ? "Desativar nas contas" : "Ativar nas contas", null,
-                async (_, __) => await EditAsync(() => { addon.Enabled = !addon.Enabled; store.Save(); }));
+                async (_, __) => await EditAsync(() => { catalog.SetEnabled(addon, !addon.Enabled); store.Save(); }));
             menu.Items.Add("Remover do painel", null, async (_, __) =>
                 await EditAsync(() => { addon.Removing = true; store.Save(); }));
         }
@@ -459,6 +1013,7 @@ internal sealed class MainWindow : Form
         menu.Closed += (_, __) => BeginInvoke(new Action(menu.Dispose));
         menu.Show(sidebar, new Point(12, Math.Min(sidebar.Height, Math.Max(0, y) * sidebar.DeviceDpi / 96)));
     }
+
     private void Import()
     {
         using var dialog = new OpenFileDialog { Title = "Adicionar extensão às contas", Filter = "ZIP ou manifesto da extensão|*.zip;manifest.json" };
@@ -506,7 +1061,7 @@ internal sealed class MainWindow : Form
         {
             trayHintShown = true;
             notifier.ShowBalloonTip(3500, "IdlePanel em segundo plano",
-                "Suas contas continuam rodando 100% na bandeja do Windows. Clique no ícone para voltar ou botão direito → Sair.",
+                "Suas contas e lives continuam rodando 100% na bandeja do Windows. Clique no ícone para voltar ou botão direito → Sair.",
                 ToolTipIcon.Info);
         }
     }
@@ -544,6 +1099,10 @@ internal sealed class MainWindow : Form
     {
         if (disposing)
         {
+            echoTimer.Dispose();
+            memoryTimer.Dispose();
+            updater.Dispose();
+            lives.Dispose();
             trayMenu.Dispose();
             notifier.Dispose();
         }
