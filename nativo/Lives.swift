@@ -309,6 +309,11 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         return wv
     }
 
+    private static func matchesDomain(_ host: String, _ domain: String) -> Bool {
+        let normalized = host.lowercased()
+        return normalized == domain || normalized.hasSuffix("." + domain)
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard navigationAction.targetFrame?.isMainFrame == true else {
@@ -323,8 +328,9 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             decisionHandler(.allow)
             return
         }
-        let host = (url.host ?? "").lowercased()
-        let allowed = host.hasSuffix("twitch.tv") || host.hasSuffix("kick.com")
+        let host = url.host ?? ""
+        let allowed = url.scheme == "https" &&
+            (Self.matchesDomain(host, "twitch.tv") || Self.matchesDomain(host, "kick.com"))
         decisionHandler(allowed ? .allow : .cancel)
     }
 
@@ -441,11 +447,11 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private func credentials(for pane: AccountPane, site: String) async -> (token: String?, deviceId: String?) {
         let cookies = await pane.webView.configuration.websiteDataStore.httpCookieStore.allCookies()
         if site == "twitch" {
-            let auth = cookies.first(where: { $0.domain.contains("twitch.tv") && $0.name == "auth-token" })?.value
-            let uniq = cookies.first(where: { $0.domain.contains("twitch.tv") && $0.name == "unique_id" })?.value
+            let auth = cookies.first(where: { Self.matchesDomain($0.domain, "twitch.tv") && $0.name == "auth-token" })?.value
+            let uniq = cookies.first(where: { Self.matchesDomain($0.domain, "twitch.tv") && $0.name == "unique_id" })?.value
             return (auth, uniq)
         } else {
-            let raw = cookies.first(where: { $0.domain.contains("kick.com") && $0.name == "session_token" })?.value
+            let raw = cookies.first(where: { Self.matchesDomain($0.domain, "kick.com") && $0.name == "session_token" })?.value
             return (raw?.removingPercentEncoding ?? raw, nil)
         }
     }

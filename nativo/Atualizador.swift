@@ -108,7 +108,7 @@ final class AutoUpdater {
                 return
             }
 
-            let releasePrefix = Self.allowedPrefix + ((json["tag_name"] as? String) ?? "") + "/"
+            let releasePrefix = Self.allowedPrefix + tag + "/"
             let installerName = "IdlePanel-macOS-Apple-Silicon.dmg"
             var dmgUrl = "", sumsUrl = ""
             if let assets = json["assets"] as? [[String: Any]] {

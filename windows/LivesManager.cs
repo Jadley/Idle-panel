@@ -663,8 +663,8 @@ internal sealed class LivesManager : IDisposable
                 {
                     if (e.Uri == "about:blank") return;
                     if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) ||
-                        (!u.Host.EndsWith("twitch.tv", StringComparison.OrdinalIgnoreCase) &&
-                         !u.Host.EndsWith("kick.com", StringComparison.OrdinalIgnoreCase)))
+                        u.Scheme != Uri.UriSchemeHttps ||
+                        (!MatchesDomain(u.Host, "twitch.tv") && !MatchesDomain(u.Host, "kick.com")))
                     {
                         e.Cancel = true;
                     }
@@ -683,6 +683,10 @@ internal sealed class LivesManager : IDisposable
             }
             return view;
         }
+
+        private static bool MatchesDomain(string host, string domain) =>
+            host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
 
         private async Task HideWebViewBrandAsync(CoreWebView2 core)
         {
