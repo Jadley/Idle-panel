@@ -23,7 +23,7 @@ final class AutoUpdater {
 
     init(onStateChanged: @escaping () -> Void) {
         self.onStateChanged = onStateChanged
-        self.currentVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.8.0"
+        self.currentVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.8.1"
         self.statusText = "v\(currentVersion)"
     }
 

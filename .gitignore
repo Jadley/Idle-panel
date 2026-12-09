@@ -13,6 +13,8 @@ dist/
 *.p12
 *.mobileprovision
 *.log
+variacoes-lives.json
+variacoes-lives.json.tmp
 /downloads/*.zip
 /downloads/v*/*.dmg
 /downloads/v*/*.exe
