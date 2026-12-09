@@ -169,12 +169,13 @@ final class AutoUpdater {
         var errorDescription: String? { "Não foi possível confirmar o SHA-256 do instalador." }
     }
 
-    private static func expectedSha256(in content: String, for fileName: String) -> String? {
+    static func expectedSha256(in content: String, for fileName: String) -> String? {
         for rawLine in content.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             let fields = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
-            guard fields.count == 2,
-                  fields[1] == fileName || fields[1] == "*" + fileName else { continue }
+            guard fields.count == 2 else { continue }
+            let name = fields[1].trimmingCharacters(in: .whitespaces)
+            guard name == fileName || name == "*" + fileName else { continue }
             let digest = String(fields[0]).lowercased()
             if digest.count == 64 && digest.allSatisfy({ "0123456789abcdef".contains($0) }) { return digest }
         }

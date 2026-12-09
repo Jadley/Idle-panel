@@ -80,6 +80,12 @@ final class TestApp: NSObject, NSApplicationDelegate {
         let temp = URL(fileURLWithPath: args[7], isDirectory: true)
         let scriptURL = Bundle.main.url(forResource: "EstadoDoJogo", withExtension: "js")!
         if args[1] == "gravar" {
+            let installer = "IdlePanel-macOS-Apple-Silicon.dmg"
+            let checksum = String(repeating: "a", count: 64)
+            try expect(AutoUpdater.expectedSha256(in: checksum + "  " + installer, for: installer) == checksum,
+                       "Formato SHA256SUMS.txt da release")
+            try expect(AutoUpdater.expectedSha256(in: checksum + "  outro-" + installer, for: installer) == nil,
+                       "Checksum de um arquivo diferente foi aceito")
             let oldSettings = Data(#"{"name":"Conta anterior","alerts":false,"reload":true}"#.utf8)
             defaults.set(oldSettings, forKey: "sessao.0")
         }
