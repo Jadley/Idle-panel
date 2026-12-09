@@ -17,12 +17,12 @@
 
 ## Baixar
 
-| Plataforma | Requisitos | Instalador |
-| :--- | :--- | :--- |
-| **macOS** | Apple Silicon (M1 ou posterior), macOS 14+ | [Baixar DMG][mac] |
-| **Windows** | Windows 10 ou 11 x64, .NET Framework 4.8 e WebView2 | [Baixar Setup][windows] |
+| Plataforma | Requisitos | Estável 0.8.0 | Beta 0.8.1 |
+| :--- | :--- | :--- | :--- |
+| **macOS** | Apple Silicon (M1 ou posterior), macOS 14+ | [Baixar DMG estável][mac-estavel] | [Baixar DMG beta][mac-beta] |
+| **Windows** | Windows 10 ou 11 x64, .NET Framework 4.8 e WebView2 | [Baixar EXE estável][windows-estavel] | [Baixar EXE beta][windows-beta] |
 
-Encontre as novidades e o arquivo `SHA256SUMS.txt` na [release mais recente][release].
+As páginas das versões trazem as notas e o arquivo `SHA256SUMS.txt`. [Estável 0.8.0][release-estavel] · [Beta 0.8.1][release-beta]
 
 <details>
 <summary><strong>Instalar no Mac</strong></summary>
@@ -121,6 +121,9 @@ Abra uma issue ou envie um pull request. Consulte o [guia de contribuição](CON
 
 O código próprio é licenciado sob [MIT](LICENSE). Consulte os [avisos de terceiros](THIRD_PARTY_NOTICES.md) e as [orientações de identidade visual](marca/IDENTIDADE.md#uso-do-nome-e-do-símbolo). O IdlePanel é um projeto independente para PokéIdle.
 
-[mac]: https://github.com/Jadley/Idle-panel/releases/latest/download/IdlePanel-macOS-Apple-Silicon.dmg
-[windows]: https://github.com/Jadley/Idle-panel/releases/latest/download/IdlePanel-Windows-x64-Setup.exe
-[release]: https://github.com/Jadley/Idle-panel/releases/latest
+[mac-estavel]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.0/IdlePanel-macOS-Apple-Silicon.dmg
+[windows-estavel]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.0/IdlePanel-Windows-x64-Setup.exe
+[release-estavel]: https://github.com/Jadley/Idle-panel/releases/tag/v0.8.0
+[mac-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.1/IdlePanel-macOS-Apple-Silicon.dmg
+[windows-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.1/IdlePanel-Windows-x64-Setup.exe
+[release-beta]: https://github.com/Jadley/Idle-panel/releases/tag/v0.8.1
