@@ -7,7 +7,6 @@ final class AutoUpdater {
     private static let allowedPrefix = "https://github.com/Jadley/Idle-panel/releases/download/"
 
     private let onStateChanged: () -> Void
-    private let requestAppExit: () -> Void
     private var pollTimer: Timer?
 
     let currentVersion: String
@@ -22,9 +21,8 @@ final class AutoUpdater {
     private var assetName = ""
     private var sha256SumsURLString = ""
 
-    init(onStateChanged: @escaping () -> Void, requestAppExit: @escaping () -> Void) {
+    init(onStateChanged: @escaping () -> Void) {
         self.onStateChanged = onStateChanged
-        self.requestAppExit = requestAppExit
         self.currentVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.8.0"
         self.statusText = "v\(currentVersion)"
     }
@@ -94,8 +92,9 @@ final class AutoUpdater {
             var bestVer = local
             var chosenRelease: [String: Any]?
             for rel in releases {
-                if (rel["draft"] as? Bool) == true { continue }
+                if (rel["draft"] as? Bool) == true || (rel["prerelease"] as? Bool) == true { continue }
                 let t = (rel["tag_name"] as? String) ?? ""
+                guard t.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil else { continue }
                 let v = Self.parseSemVer(t)
                 if v > bestVer {
                     bestVer = v
@@ -109,31 +108,28 @@ final class AutoUpdater {
                 return
             }
 
-            var zipUrl = "", zipName = "", dmgUrl = "", dmgName = "", sumsUrl = ""
+            let releasePrefix = Self.allowedPrefix + ((json["tag_name"] as? String) ?? "") + "/"
+            let installerName = "IdlePanel-macOS-Apple-Silicon.dmg"
+            var dmgUrl = "", sumsUrl = ""
             if let assets = json["assets"] as? [[String: Any]] {
                 for a in assets {
                     let name = (a["name"] as? String) ?? ""
                     let url = (a["browser_download_url"] as? String) ?? ""
-                    guard url.lowercased().hasPrefix(Self.allowedPrefix.lowercased()) else { continue }
-                    if name.lowercased().hasSuffix("macos-apple-silicon.zip") {
-                        zipUrl = url; zipName = name
-                    } else if name.lowercased().hasSuffix("macos-apple-silicon.dmg") {
-                        dmgUrl = url; dmgName = name
-                    } else if name.caseInsensitiveCompare("SHA256SUMS.txt") == .orderedSame {
-                        sumsUrl = url
-                    }
+                    guard url == releasePrefix + name else { continue }
+                    if name == installerName { dmgUrl = url }
+                    if name == "SHA256SUMS.txt" { sumsUrl = url }
                 }
             }
 
-            let chosenUrl = !zipUrl.isEmpty ? zipUrl : dmgUrl
-            let chosenName = !zipUrl.isEmpty ? zipName : dmgName
-            guard !chosenUrl.isEmpty else {
-                statusText = "v\(currentVersion)"
+            guard !dmgUrl.isEmpty, !sumsUrl.isEmpty else {
+                updateAvailable = false
+                latestLabel = ""
+                statusText = "Release sem instalador ou SHA-256"
                 return
             }
 
-            assetURLString = chosenUrl
-            assetName = chosenName
+            assetURLString = dmgUrl
+            assetName = installerName
             sha256SumsURLString = sumsUrl
             releaseNotes = (json["body"] as? String) ?? ""
             updateAvailable = true
@@ -161,7 +157,7 @@ final class AutoUpdater {
         confirm.messageText = "Atualizar IdlePanel para \(latestLabel)?"
         let notes = releaseNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         let summary = notes.isEmpty ? "" : "\n\nNovidades:\n" + String(notes.prefix(350))
-        confirm.informativeText = "Suas contas, sessões e configurações serão preservadas e o aplicativo reabrirá sozinho." + summary
+        confirm.informativeText = "Suas contas, sessões e configurações serão preservadas e o instalador será aberto para você concluir." + summary
         confirm.addButton(withTitle: "Atualizar agora")
         confirm.addButton(withTitle: "Cancelar")
         guard confirm.runModal() == .alertFirstButtonReturn else { return }
@@ -169,13 +165,18 @@ final class AutoUpdater {
         await downloadAndApply(in: window)
     }
 
+    private struct UpdateIntegrityError: LocalizedError {
+        var errorDescription: String? { "Não foi possível confirmar o SHA-256 do instalador." }
+    }
+
     private static func expectedSha256(in content: String, for fileName: String) -> String? {
         for rawLine in content.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
-            if line.lowercased().hasSuffix(fileName.lowercased()) {
-                let token = line.components(separatedBy: CharacterSet(charactersIn: " \t*")).first ?? ""
-                if token.count == 64 { return token.lowercased() }
-            }
+            let fields = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+            guard fields.count == 2,
+                  fields[1] == fileName || fields[1] == "*" + fileName else { continue }
+            let digest = String(fields[0]).lowercased()
+            if digest.count == 64 && digest.allSatisfy({ "0123456789abcdef".contains($0) }) { return digest }
         }
         return nil
     }
@@ -193,55 +194,26 @@ final class AutoUpdater {
             try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
             let downloadedFile = staging.appendingPathComponent(assetName)
 
-            let (fileData, _) = try await URLSession.shared.data(from: assetURL)
-            if !sha256SumsURLString.isEmpty,
-               sha256SumsURLString.lowercased().hasPrefix(Self.allowedPrefix.lowercased()),
-               let sumsURL = URL(string: sha256SumsURLString),
-               let (sumsData, _) = try? await URLSession.shared.data(from: sumsURL),
-               let sumsText = String(data: sumsData, encoding: .utf8),
-               let expected = Self.expectedSha256(in: sumsText, for: assetName) {
-                let actual = SHA256.hash(data: fileData).map { String(format: "%02x", $0) }.joined()
-                guard actual == expected else {
-                    throw NSError(domain: "IdlePanelUpdater", code: 2, userInfo: [NSLocalizedDescriptionKey: "Assinatura SHA-256 divergente."])
-                }
+            guard sha256SumsURLString.hasPrefix(Self.allowedPrefix),
+                  let sumsURL = URL(string: sha256SumsURLString) else { throw UpdateIntegrityError() }
+            let (sumsData, sumsResponse) = try await URLSession.shared.data(from: sumsURL)
+            guard (sumsResponse as? HTTPURLResponse)?.statusCode == 200,
+                  let sumsText = String(data: sumsData, encoding: .utf8),
+                  let expected = Self.expectedSha256(in: sumsText, for: assetName) else {
+                throw UpdateIntegrityError()
+            }
+            let (fileData, response) = try await URLSession.shared.data(from: assetURL)
+            let actual = SHA256.hash(data: fileData).map { String(format: "%02x", $0) }.joined()
+            guard (response as? HTTPURLResponse)?.statusCode == 200, actual == expected else {
+                throw UpdateIntegrityError()
             }
             try fileData.write(to: downloadedFile, options: .atomic)
-
-            if assetName.lowercased().hasSuffix(".zip") {
-                let unpackDir = staging.appendingPathComponent("unpacked", isDirectory: true)
-                try FileManager.default.createDirectory(at: unpackDir, withIntermediateDirectories: true)
-                let ditto = Process()
-                ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-                ditto.arguments = ["-x", "-k", downloadedFile.path, unpackDir.path]
-                try ditto.run()
-                ditto.waitUntilExit()
-
-                let newApp = unpackDir.appendingPathComponent("IdlePanel.app")
-                guard FileManager.default.fileExists(atPath: newApp.path) else {
-                    throw NSError(domain: "IdlePanelUpdater", code: 3, userInfo: [NSLocalizedDescriptionKey: "IdlePanel.app não encontrado no pacote."])
-                }
-
-                let targetBundle = Bundle.main.bundleURL
-                let shPath = staging.appendingPathComponent("apply-update.sh")
-                let script = """
-                #!/bin/sh
-                sleep 2
-                rm -rf "\(targetBundle.path)"
-                mv "\(newApp.path)" "\(targetBundle.path)"
-                open -n "\(targetBundle.path)"
-                """
-                try script.write(to: shPath, atomically: true, encoding: .utf8)
-                let helper = Process()
-                helper.executableURL = URL(fileURLWithPath: "/bin/sh")
-                helper.arguments = [shPath.path]
-                try helper.run()
-                requestAppExit()
-            } else {
-                NSWorkspace.shared.open(downloadedFile)
-                downloading = false
-                statusText = "Instalador aberto"
-                onStateChanged()
+            guard NSWorkspace.shared.open(downloadedFile) else {
+                throw CocoaError(.fileReadUnknown)
             }
+            downloading = false
+            statusText = "Instalador aberto"
+            onStateChanged()
         } catch {
             downloading = false
             statusText = "Erro ao atualizar"

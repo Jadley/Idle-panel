@@ -134,8 +134,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
             onStateChanged: { [weak self] in
                 self?.syncToolbarButtons()
                 self?.sidebar.refresh()
-            },
-            requestAppExit: { [weak self] in self?.forceQuit() }
+            }
         )
         sidebar.updater = updater
 

@@ -2,32 +2,57 @@ name: Build e Release Automática (Auto-Update)
 
 on:
   push:
-    branches: [main]
-    paths:
-      - 'windows/IdlePanel.csproj'
-      - 'nativo/Info.plist'
-      - '.github/workflows/release-auto.yml'
     tags:
       - 'v*'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-auto-idlepanel
   cancel-in-progress: false
 
 jobs:
+  validar-tag:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Confirmar versão e origem da tag
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          python3 - <<'VERSAO'
+          import os
+          import plistlib
+          import xml.etree.ElementTree as ET
+
+          tag = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          with open("nativo/Info.plist", "rb") as plist:
+              mac = plistlib.load(plist)["CFBundleShortVersionString"]
+          windows = ET.parse("windows/IdlePanel.csproj").findtext("PropertyGroup/Version")
+          if not tag == mac == windows:
+              raise SystemExit("A tag precisa coincidir com as versões do app.")
+          VERSAO
+
   build-windows:
+    needs: validar-tag
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '8.0.x'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
       - name: Garantir NSIS (makensis)
@@ -43,10 +68,15 @@ jobs:
       - name: Compilar ZIP e Instalador Windows
         shell: powershell
         run: |
+          $ErrorActionPreference = "Stop"
           dotnet run --project test/windows/recuperacao/Teste.csproj
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/empacotar-windows.py --destino dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/instalador.py windows --dist dist
-      - uses: actions/upload-artifact@v4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./test/windows/instalador/verificar.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-assets
           path: |
@@ -54,16 +84,19 @@ jobs:
             dist/IdlePanel-v*-Windows-x64.zip
 
   build-macos:
+    needs: validar-tag
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Compilar App e DMG macOS Apple Silicon
         shell: bash
         run: |
           bash scripts/empacotar.sh dist
           python3 scripts/instalador.py mac --dist dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: macos-assets
           path: |
@@ -73,9 +106,14 @@ jobs:
   publish-release:
     needs: [build-windows, build-macos]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: release-assets
           merge-multiple: true
@@ -85,13 +123,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="v$(python3 -c 'import plistlib; print(plistlib.load(open("nativo/Info.plist", "rb"))["CFBundleShortVersionString"])')"
-          cd release-assets
-          sha256sum IdlePanel-* > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" IdlePanel-* SHA256SUMS.txt --clobber
-            gh release edit "$tag" --draft=false --prerelease=false --latest
-          else
-            gh release create "$tag" --target "$GITHUB_SHA" --title "IdlePanel ${tag#v} · Windows e macOS" --generate-notes --latest IdlePanel-* SHA256SUMS.txt
+          channel=(--latest)
+          if [[ -f "downloads/$GITHUB_REF_NAME/BETA" ]]; then
+            channel=(--prerelease --latest=false)
           fi
+          cd release-assets
+          assets=(IdlePanel-macOS-Apple-Silicon.dmg IdlePanel-Windows-x64-Setup.exe "IdlePanel-$GITHUB_REF_NAME-Windows-x64.zip" "IdlePanel-$GITHUB_REF_NAME-macOS-Apple-Silicon.zip")
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "A release $GITHUB_REF_NAME já existe." >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${channel[@]}" "${assets[@]}" SHA256SUMS.txt

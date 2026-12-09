@@ -1,0 +1,20 @@
+name: Reportar erro
+description: Descreva um problema no IdlePanel.
+body:
+  - type: markdown
+    attributes:
+      value: Use contas fictícias em exemplos. Reporte vulnerabilidades em privado pela aba Security.
+  - type: input
+    id: environment
+    attributes:
+      label: Ambiente
+      description: Informe a versão do IdlePanel, o sistema e a versão do sistema.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Passos para reproduzir
+      description: Inclua o resultado esperado e o que ocorreu.
+    validations:
+      required: true

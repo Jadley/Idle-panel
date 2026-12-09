@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Reportar vulnerabilidade em privado
+    url: https://github.com/Jadley/Idle-panel/security/advisories/new
+    about: Use este canal para falhas de segurança e exposição de dados.

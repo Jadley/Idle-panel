@@ -1,8 +1,9 @@
+param([string]$Installer = "dist/IdlePanel-Windows-x64-Setup.exe")
+
 # Runs on a clean GitHub-hosted Windows runner under Windows PowerShell (.NET Framework).
 $ErrorActionPreference = "Stop"
 if ($env:RUNNER_ENVIRONMENT -ne "github-hosted") { throw "Use a clean GitHub-hosted runner." }
-$version = ([xml](Get-Content windows/IdlePanel.csproj -Raw)).Project.PropertyGroup.Version
-$setup = (Resolve-Path "downloads/v$version/IdlePanel-Windows-x64-Setup.exe").Path
+$setup = (Resolve-Path $Installer).Path
 $dir = Join-Path $env:LOCALAPPDATA "Programs/IdlePanel"
 $data = Join-Path $env:LOCALAPPDATA "JadLabs/PainelPokeIdle"
 if ((Test-Path $dir) -or (Test-Path $data)) { throw "A fresh profile is required." }
@@ -15,6 +16,8 @@ function Install-Panel {
 Install-Panel
 $exe = Join-Path $dir "IdlePanel.exe"
 if (!(Test-Path $exe)) { throw "Missing installed application." }
+if (!(Test-Path (Join-Path $dir "Licencas/IdlePanel.txt"))) { throw "Missing project license." }
+if (Test-Path (Join-Path $dir "Extensoes")) { throw "Unexpected third-party extension payload." }
 $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "IdlePanel.lnk"
 if (!(Test-Path $shortcut)) { throw "Missing Start menu shortcut." }
 New-Item -ItemType Directory -Path $data -Force | Out-Null

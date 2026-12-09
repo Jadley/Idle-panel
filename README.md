@@ -1,17 +1,19 @@
 # IdlePanel
 
+Projeto de código aberto sob a licença [MIT](LICENSE). Para participar, veja o [guia de contribuição](CONTRIBUTING.md) e a [política de segurança](SECURITY.md).
+
 Abra de uma a quatro contas do PokéIdle na mesma janela. Cada sessão guarda seu próprio login, avisa quando a conexão cai e pode recarregar o jogo individualmente.
 
 ## Baixe o IdlePanel
 
-A beta 0.7.0 tem instaladores para Mac e Windows. Para acessar a release no repositório privado, entre no GitHub com uma conta convidada.
+As releases do GitHub têm instaladores para Mac e Windows. Confira as notas e o SHA-256 antes de instalar.
 
 | Seu computador | Instalador |
 | --- | --- |
-| Mac com chip M1 ou posterior e macOS 14+ | [Baixar imagem de disco (.dmg)](https://github.com/Jadley/Idle-panel/releases/download/v0.7.0/IdlePanel-macOS-Apple-Silicon.dmg) |
-| Windows 10/11 x64 (Intel ou AMD) | [Baixar instalador (.exe)](https://github.com/Jadley/Idle-panel/releases/download/v0.7.0/IdlePanel-Windows-x64-Setup.exe) |
+| Mac com chip M1 ou posterior e macOS 14+ | [Baixar imagem de disco (.dmg)](https://github.com/Jadley/Idle-panel/releases/latest/download/IdlePanel-macOS-Apple-Silicon.dmg) |
+| Windows 10/11 x64 (Intel ou AMD) | [Baixar instalador (.exe)](https://github.com/Jadley/Idle-panel/releases/latest/download/IdlePanel-Windows-x64-Setup.exe) |
 
-As notas da versão e o arquivo com as somas SHA-256 estão na [release do GitHub](https://github.com/Jadley/Idle-panel/releases/tag/v0.7.0).
+As notas da versão e o arquivo com as somas SHA-256 estão na [release do GitHub](https://github.com/Jadley/Idle-panel/releases/latest).
 
 ## Instalar e jogar
 
@@ -50,16 +52,11 @@ Na versão 0.6.0, cada cartão indica se a recarga é automática ou manual. Cli
 
 ![Ícone Dobra e barra lateral nos temas claro e escuro do IdlePanel](marca/aparencia.png)
 
-## Ativar a extensão /hunt
+## Adicionar extensões
 
-A **/hunt for PokeIdle**, de Liang, mostra um ranking de locais de caça para o Pokémon em campo. No Windows, o pacote já inclui a versão 1.0.20 e a habilita nos perfis usados pelo painel. [Página da extensão](https://chromewebstore.google.com/detail/hunt-for-pokeidle/mhnplloljgchpfpcpbhmcokmnefodjnh)
+As extensões **/hunt for PokeIdle** e **Auto Hunt for PokeIdle** são de terceiros. Os instaladores mais novos usam importação opcional. Obtenha a versão adequada de uma fonte confiável e importe seu ZIP ou pasta com `manifest.json` em **Contas → Extensões → Adicionar extensão**. No Mac, o suporte a extensões requer macOS 15.4 ou posterior. [Hunt](https://chromewebstore.google.com/detail/hunt-for-pokeidle/mhnplloljgchpfpcpbhmcokmnefodjnh) · [Auto Hunt](https://chromewebstore.google.com/detail/auto-hunt-for-pokeidle/njdfockaafkfolaocfkocpcieieokndb)
 
-No **macOS 15.4 ou posterior**, faça a instalação uma vez para as sessões.
-
-1. Baixe a [extensão /hunt em ZIP](downloads/Hunt-for-PokeIdle-1.0.20.zip?raw=true).
-2. Na aba **Contas** da barra lateral, abra **Extensões → Adicionar extensão**. Escolha o ZIP. Se o navegador já o tiver extraído, selecione a pasta que contém `manifest.json`.
-3. Confirme a ativação nas sessões. Recarregue cada conta com **↻** quando for conveniente para a sua partida.
-4. Com um Pokémon em campo, clique em **/hunt** acima dele. Cada conta guarda suas próprias preferências de ordenação.
+## Desenvolvimento
 
 <details>
 <summary><strong>Compilar ou testar a partir do código-fonte</strong></summary>
@@ -67,7 +64,7 @@ No **macOS 15.4 ou posterior**, faça a instalação uma vez para as sessões.
 ### Obter o projeto
 
 ```sh
-git clone git@github.com:Jadley/Idle-panel.git
+git clone https://github.com/Jadley/Idle-panel.git
 cd Idle-panel
 ```
 
@@ -95,13 +92,17 @@ O instalador aparece em `dist/`. O empacotamento restaura a versão do Obfuscar 
 
 ```powershell
 dotnet run --project test/windows/recuperacao/Teste.csproj
-dotnet run --project test/windows/webview/TesteWebView.csproj -- (Resolve-Path downloads/Hunt-for-PokeIdle-1.0.20.zip).Path
+dotnet run --project test/windows/webview/TesteWebView.csproj -- (Resolve-Path caminho/para/extensao.zip).Path
 ```
 
 </details>
 
 ## Publicar uma versão
 
-Copie os dois instaladores validados de `dist/` para `downloads/vX.Y.Z/`, usando a versão dos manifests do Mac e do Windows. Na mesma pasta, escreva as mudanças em `NOTAS.md` e gere `SHA256SUMS.txt` com `shasum -a 256 *.dmg *.exe > SHA256SUMS.txt`. Ao enviar as notas para `main`, o GitHub Actions prepara um rascunho, baixa e compara os anexos e publica a release. Para publicar como pré-release e manter a versão estável existente, inclua um arquivo `BETA` na pasta da versão. O README deve apontar para a tag enviada aos testadores.
+Mantenedores publicam a partir de uma tag `vX.Y.Z` cujo commit esteja na `main`. A tag deve coincidir com as versões em `nativo/Info.plist`, `windows/IdlePanel.csproj` e `windows/app.manifest`. O fluxo compila os instaladores, testa a instalação no Windows e publica o `SHA256SUMS.txt` junto com os arquivos. Para pré-release, inclua um arquivo `BETA` em `downloads/vX.Y.Z/` antes de criar a tag.
 
-A build do Windows ofusca os nomes internos do executável próprio. A do Mac remove símbolos de depuração e símbolos locais. O código-fonte nativo, os arquivos PDB e o mapa da ofuscação ficam fora dos instaladores. HTML e JavaScript usados pela WebView continuam acessíveis a quem inspecionar o aplicativo.
+A versão mais recente oferece atualização pelo GitHub. Os builds futuros exigem SHA-256 válido antes de abrir o instalador. No Mac, o atualizador abre a imagem de disco para a instalação pelo Finder.
+
+## Licenças
+
+O código próprio usa [MIT](LICENSE). Veja também os [avisos de terceiros](THIRD_PARTY_NOTICES.md).

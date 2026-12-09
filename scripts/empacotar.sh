@@ -10,10 +10,10 @@ trap 'rm -rf "$staging"' EXIT
 bundle="$staging/IdlePanel.app"
 archive="IdlePanel-v$version-macOS-Apple-Silicon.zip"
 cache="${SWIFT_MODULECACHE_PATH:-$staging/cache}"
-mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources/Extensoes" "$destination" "$cache"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$destination" "$cache"
+cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$bundle/Contents/Resources/"
 cp "$source_dir/Info.plist" "$bundle/Contents/"
 cp "$root/interface/sidebar.html" "$source_dir/EstadoDoJogo.js" "$bundle/Contents/Resources/"
-cp "$root/downloads/Hunt-for-PokeIdle-1.0.20.zip" "$root/downloads/Auto-Hunt-for-PokeIdle-1.1.1.zip" "$bundle/Contents/Resources/Extensoes/"
 xcrun swiftc -O -module-cache-path "$cache" -target arm64-apple-macos14.0 \
   "$source_dir"/*.swift \
   -o "$bundle/Contents/MacOS/IdlePanel"

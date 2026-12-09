@@ -4,3 +4,15 @@ dist/
 [Oo]bj/
 .vs/
 *.user
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.mobileprovision
+*.log
+/downloads/*.zip
+/downloads/v*/*.dmg
+/downloads/v*/*.exe

@@ -168,7 +168,9 @@ internal sealed class AutoUpdater : IDisposable
             foreach (var rel in releases.OfType<Dictionary<string, object>>())
             {
                 if (rel.TryGetValue("draft", out var dObj) && dObj is bool isDraft && isDraft) continue;
+                if (rel.TryGetValue("prerelease", out var pObj) && pObj is bool isPrerelease && isPrerelease) continue;
                 string candTag = rel.TryGetValue("tag_name", out var tObj) ? Convert.ToString(tObj) ?? "" : "";
+                if (!System.Text.RegularExpressions.Regex.IsMatch(candTag, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z")) continue;
                 Version candVer = ParseSemVer(candTag);
                 if (candVer > bestVer)
                 {
@@ -180,6 +182,7 @@ internal sealed class AutoUpdater : IDisposable
 
             string tag = Convert.ToString(tagObj) ?? "";
 
+            string releasePrefix = AllowedDownloadPrefix + tag + "/";
             string setupUrl = "", setupName = "", zipUrl = "", zipName = "", sumsUrl = "";
             if (data.TryGetValue("assets", out var assetsObj) && assetsObj is IEnumerable list)
             {
@@ -187,11 +190,11 @@ internal sealed class AutoUpdater : IDisposable
                 {
                     string name = item.TryGetValue("name", out var n) ? Convert.ToString(n) ?? "" : "";
                     string url = item.TryGetValue("browser_download_url", out var u) ? Convert.ToString(u) ?? "" : "";
-                    if (!url.StartsWith(AllowedDownloadPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (url != releasePrefix + name) continue;
 
-                    if (name.EndsWith("Windows-x64-Setup.exe", StringComparison.OrdinalIgnoreCase))
+                    if (name == "IdlePanel-Windows-x64-Setup.exe")
                     { setupUrl = url; setupName = name; }
-                    else if (name.EndsWith("Windows-x64.zip", StringComparison.OrdinalIgnoreCase))
+                    else if (name == $"IdlePanel-{tag}-Windows-x64.zip")
                     { zipUrl = url; zipName = name; }
                     else if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                     { sumsUrl = url; }
@@ -201,7 +204,7 @@ internal sealed class AutoUpdater : IDisposable
             bool isInstalledWithNsis = File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Desinstalar.exe"));
             string chosenUrl = isInstalledWithNsis || string.IsNullOrEmpty(zipUrl) ? setupUrl : zipUrl;
             string chosenName = isInstalledWithNsis || string.IsNullOrEmpty(zipUrl) ? setupName : zipName;
-            if (string.IsNullOrEmpty(chosenUrl)) return false;
+            if (string.IsNullOrEmpty(chosenUrl) || string.IsNullOrEmpty(sumsUrl)) return false;
 
             releaseAssetUrl = chosenUrl;
             releaseAssetName = chosenName;
@@ -379,18 +382,14 @@ Start-Sleep -Seconds 1
                     }
                 }
 
-                if (!string.IsNullOrEmpty(sumsText))
-                {
-                    string expected = ParseExpectedSha256(sumsText, fileNameOnly);
-                    if (!string.IsNullOrEmpty(expected))
-                    {
-                        using var stream = File.OpenRead(targetFile);
-                        using var sha = SHA256.Create();
-                        string actual = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
-                        if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidDataException("Falha na verificação SHA-256 do instalador baixado.");
-                    }
-                }
+                string expected = ParseExpectedSha256(sumsText, fileNameOnly);
+                if (string.IsNullOrEmpty(expected))
+                    throw new InvalidDataException("A release não contém um SHA-256 válido para este instalador.");
+                using var stream = File.OpenRead(targetFile);
+                using var sha = SHA256.Create();
+                string actual = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+                if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Falha na verificação SHA-256 do instalador baixado.");
             });
 
             string currentExe = Application.ExecutablePath;
@@ -445,12 +444,10 @@ Start-Process -FilePath '{currentExe.Replace("'", "''")}'
         if (string.IsNullOrWhiteSpace(sumsContent)) return "";
         foreach (var rawLine in sumsContent.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
         {
-            var line = rawLine.Trim();
-            if (line.EndsWith(fileName, StringComparison.OrdinalIgnoreCase))
-            {
-                var token = line.Split(new[] { ' ', '\t', '*' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-                if (token != null && token.Length == 64) return token.ToLowerInvariant();
-            }
+            var parts = rawLine.Trim().Split(new[] { ' ', '\t' }, 2, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2 && parts[1].TrimStart().TrimStart('*') == fileName &&
+                parts[0].Length == 64 && parts[0].All(Uri.IsHexDigit))
+                return parts[0].ToLowerInvariant();
         }
         return "";
     }
