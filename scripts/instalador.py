@@ -3,6 +3,7 @@ import argparse
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
@@ -45,7 +46,17 @@ def main():
             flag = "/" if os.name == "nt" else "-"
             defines = {"VERSION": version, "PAYLOAD": payload, "OUTPUT": product,
                        "ICON": ROOT / "windows/Painel.ico"}
-            subprocess.run(["makensis", f"{flag}V2", *[f"{flag}D{k}={v}" for k, v in defines.items()],
+            makensis = shutil.which("makensis")
+            if not makensis and os.name == "nt":
+                for cand in [
+                    Path(r"C:\Program Files (x86)\NSIS\makensis.exe"),
+                    Path(r"C:\Program Files\NSIS\makensis.exe"),
+                    Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/nsis-3.11/makensis.exe",
+                ]:
+                    if cand.is_file():
+                        makensis = str(cand)
+                        break
+            subprocess.run([makensis or "makensis", f"{flag}V2", *[f"{flag}D{k}={v}" for k, v in defines.items()],
                             ROOT / "instaladores/windows.nsi"], check=True)
         output = dest / product.name
         product.replace(output)

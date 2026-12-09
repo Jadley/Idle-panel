@@ -39,6 +39,7 @@ internal sealed class AutoUpdater : IDisposable
     private string releaseAssetName = "";
     private string sha256SumsUrl = "";
     private string gitRepoRoot = "";
+    private bool useGhCliDownload;
 
     public AutoUpdater(Action onStateChanged, Action requestAppExit)
     {
@@ -135,13 +136,30 @@ internal sealed class AutoUpdater : IDisposable
     {
         try
         {
-            var req = (HttpWebRequest)WebRequest.Create(ReleasesListApi);
-            req.UserAgent = $"IdlePanel/{CurrentVersion} ({RepoOwner}/{RepoName})";
-            req.Accept = "application/vnd.github+json";
-            req.Timeout = 12000;
-            using var resp = (HttpWebResponse)req.GetResponse();
-            using var reader = new StreamReader(resp.GetResponseStream() ?? Stream.Null, Encoding.UTF8);
-            var releases = json.Deserialize<object[]>(reader.ReadToEnd());
+            string rawJson = null;
+            useGhCliDownload = false;
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create(ReleasesListApi);
+                req.UserAgent = $"IdlePanel/{CurrentVersion} ({RepoOwner}/{RepoName})";
+                req.Accept = "application/vnd.github+json";
+                req.Timeout = 12000;
+                using var resp = (HttpWebResponse)req.GetResponse();
+                using var reader = new StreamReader(resp.GetResponseStream() ?? Stream.Null, Encoding.UTF8);
+                rawJson = reader.ReadToEnd();
+            }
+            catch
+            {
+                try
+                {
+                    rawJson = RunProcessCapture("gh", $"api repos/{RepoOwner}/{RepoName}/releases?per_page=5", AppDomain.CurrentDomain.BaseDirectory, 12000);
+                    useGhCliDownload = !string.IsNullOrWhiteSpace(rawJson);
+                }
+                catch { return false; }
+            }
+
+            if (string.IsNullOrWhiteSpace(rawJson)) return false;
+            var releases = json.Deserialize<object[]>(rawJson);
             if (releases == null || releases.Length == 0) return false;
 
             Version localVer = ParseSemVer(CurrentVersion);
@@ -339,15 +357,31 @@ Start-Sleep -Seconds 1
 
             await Task.Run(() =>
             {
-                using var wc = new WebClient();
-                wc.Headers[HttpRequestHeader.UserAgent] = $"IdlePanel/{CurrentVersion}";
-                wc.DownloadFile(releaseAssetUrl, targetFile);
-
-                if (!string.IsNullOrEmpty(sha256SumsUrl) &&
-                    sha256SumsUrl.StartsWith(AllowedDownloadPrefix, StringComparison.OrdinalIgnoreCase))
+                string fileNameOnly = Path.GetFileName(releaseAssetName);
+                string sumsText = null;
+                if (useGhCliDownload)
                 {
-                    string sumsText = wc.DownloadString(sha256SumsUrl);
-                    string expected = ParseExpectedSha256(sumsText, Path.GetFileName(releaseAssetName));
+                    RunProcessCapture("gh",
+                        $"release download {LatestLabel} -R {RepoOwner}/{RepoName} --dir \"{staging}\" --pattern \"{fileNameOnly}\" --pattern \"SHA256SUMS.txt\" --clobber",
+                        staging, 120000);
+                    string localSums = Path.Combine(staging, "SHA256SUMS.txt");
+                    if (File.Exists(localSums)) sumsText = File.ReadAllText(localSums, Encoding.UTF8);
+                }
+                else
+                {
+                    using var wc = new WebClient();
+                    wc.Headers[HttpRequestHeader.UserAgent] = $"IdlePanel/{CurrentVersion}";
+                    wc.DownloadFile(releaseAssetUrl, targetFile);
+                    if (!string.IsNullOrEmpty(sha256SumsUrl) &&
+                        sha256SumsUrl.StartsWith(AllowedDownloadPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        sumsText = wc.DownloadString(sha256SumsUrl);
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(sumsText))
+                {
+                    string expected = ParseExpectedSha256(sumsText, fileNameOnly);
                     if (!string.IsNullOrEmpty(expected))
                     {
                         using var stream = File.OpenRead(targetFile);
