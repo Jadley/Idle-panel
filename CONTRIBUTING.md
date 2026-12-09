@@ -9,4 +9,8 @@ Veja os requisitos e comandos de build no [README](README.md#desenvolvimento). A
 
 Envie somente código e arquivos necessários à mudança. Use valores fictícios em configurações e exemplos. Mantenha tokens, arquivos de sessão, perfis, binários compilados e extensões de terceiros fora dos commits.
 
-Ao enviar código, você concorda em licenciá-lo sob a [MIT](LICENSE). Para comunicar uma falha de segurança, use o fluxo privado descrito na [política de segurança](SECURITY.md).
+## Direitos de contribuição
+
+Ao abrir o pull request, você declara que criou o material enviado ou tem autorização para compartilhá-lo sob os termos aplicáveis. O código próprio contribuído segue a [MIT](LICENSE). Preserve avisos de autoria, licenças e atribuições de material reaproveitado. Se incluir uma dependência, trecho de código, imagem ou fonte de terceiros, indique origem, licença e permissão de distribuição no pull request e atualize os [avisos de terceiros](THIRD_PARTY_NOTICES.md) quando o material for distribuído pelo projeto.
+
+Para comunicar uma falha de segurança, use a [política de segurança](SECURITY.md). Para questões de autoria, contate [@Jadley](https://github.com/Jadley) com a URL e a documentação de origem do material.
