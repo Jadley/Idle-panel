@@ -16,3 +16,9 @@ A Dobra foi escolhida entre três estudos, comparados também em tamanho de barr
 A lateral do Mac e a do Windows carregam o mesmo arquivo local. As variáveis CSS no início do arquivo definem superfície, texto, borda, destaque de foco e as duas cores de sessão. O JavaScript recebe do aplicativo os nomes das contas, a opção de recarga e as extensões instaladas. Os jogos usam suas próprias WebViews e perfis. [Interface compartilhada](../interface/sidebar.html)
 
 Os cartões usam um realce radial que acompanha o ponteiro. O foco por teclado recebe um contorno e a preferência por movimento reduzido troca o efeito por uma superfície estática. O fundo pontilhado aparece junto à borda inferior. Esses componentes foram desenhados para o IdlePanel com referência no catálogo do Nyxhora UI. [Spotlight](https://ui.nyxhora.com/docs/components/spotlight) · [Nyxhora UI](https://github.com/nyxhora/nyxhora-ui)
+
+## Uso do nome e do símbolo
+
+IdlePanel e o símbolo Dobra identificam a distribuição publicada neste repositório. Ao mencionar o projeto, indique a origem. Ao distribuir uma versão modificada, indique que se trata de um fork e identifique o responsável pela distribuição. Use nome e ícone próprios para evitar confusão com as releases oficiais.
+
+Mantenha o aviso de autoria e a licença MIT nas cópias do código que distribuir. Imagens, marcas e conteúdo de terceiros seguem as permissões dos respectivos titulares. [Licença do código](../LICENSE) · [Avisos de terceiros](../THIRD_PARTY_NOTICES.md)
