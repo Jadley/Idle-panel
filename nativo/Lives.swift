@@ -542,7 +542,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private func assignPlayers(_ rt: AccountRuntime, site: String, targets: [(channel: String, reason: String)]) {
         let slots = site == "twitch" ? rt.twitchSlots : rt.kickSlots
         for (i, slot) in slots.enumerated() {
-            let target = targets.indices.contains(i) ? targets[i] : ("", "")
+            let target: (channel: String, reason: String) = targets.indices.contains(i) ? targets[i] : ("", "")
             slot.reason = target.reason
             if slot.channel.caseInsensitiveCompare(target.channel) == .orderedSame { continue }
             slot.channel = target.channel
@@ -607,7 +607,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
                 if (v) { v.muted = true; v.volume = 0; if (v.paused && v.readyState >= 2) v.play().catch(()=>{}); }
                 return { t: v ? Number(v.currentTime || 0) : -1, paused: v ? !!v.paused : true, claims: Number(window.__ipChestClaims || 0) };
                 """
-                if let res = (try? await wv.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page)) as? [String: Any] {
+                if let res = (try? await wv.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)) as? [String: Any] {
                     let curT = (res["t"] as? Double) ?? -1
                     let paused = (res["paused"] as? Bool) ?? true
                     let claims = (res["claims"] as? Int) ?? 0
@@ -761,7 +761,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         guard let root = (try? await webView.callAsyncJavaScript(
             js,
             arguments: ["clientId": Self.twitchWebClientId, "token": token, "deviceId": deviceId, "login": channel.lowercased()],
-            in: nil, in: .page
+            in: nil, contentWorld: .page
         )) as? [String: Any],
         let data = root["data"] as? [String: Any],
         let user = data["user"] as? [String: Any] else {
@@ -823,7 +823,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         return { live: !!ch?.livestream, id: String(ch?.id || ''), pts, rewards: rw?.data || rw || [] };
         """
         guard let root = (try? await webView.callAsyncJavaScript(
-            js, arguments: ["token": token, "slug": channel.lowercased()], in: nil, in: .page
+            js, arguments: ["token": token, "slug": channel.lowercased()], in: nil, contentWorld: .page
         )) as? [String: Any] else {
             st.error = "indisponível"
             return st
@@ -891,7 +891,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
                     "channelId": channelId, "cost": cost, "title": title, "rewardId": rewardId,
                     "txId": txId, "promptText": prompt
                 ],
-                in: nil, in: .page
+                in: nil, contentWorld: .page
             )) as? String) ?? "falha"
             if res == "ok" {
                 appendLog("\(pane.settings.name) [Twitch/\(channel)]\(isAuto ? " (AUTO)" : ""): Resgatou '\(title)' (-\(cost) pts)")
@@ -917,7 +917,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             let res = ((try? await wv.callAsyncJavaScript(
                 js,
                 arguments: ["token": token, "slug": channel.lowercased(), "rewardId": rewardId],
-                in: nil, in: .page
+                in: nil, contentWorld: .page
             )) as? String) ?? "falha"
             if res == "ok" {
                 appendLog("\(pane.settings.name) [Kick/\(channel)]\(isAuto ? " (AUTO)" : ""): Resgatou '\(title)' (-\(cost) pts)")

@@ -909,7 +909,7 @@ final class AccountPane: NSView, WKNavigationDelegate, WKUIDelegate {
     func drainEchoClicks() async -> [[String: Any]] {
         guard started, !settings.off, status == .connected else { return [] }
         let js = "const q = window.__ipEchoQueue; return (q && q.length) ? q.splice(0) : [];"
-        if let arr = (try? await webView.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page)) as? [[String: Any]] {
+        if let arr = (try? await webView.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)) as? [[String: Any]] {
             return arr
         }
         return []
