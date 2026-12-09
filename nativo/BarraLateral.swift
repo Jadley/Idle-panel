@@ -2,39 +2,104 @@ import AppKit
 import WebKit
 
 struct SessionSettings: Codable {
+    var profileSlot: Int = 1
     var name: String
-    var alerts = true
-    var reload = true
-    var autoBuyBalls = false
-    var ballId = 3
-    var minBalls = 100
-    var buyBallsQty = 200
-    var autoBuyPotions = false
-    var potionId = 202
-    var minPotions = 50
-    var buyPotionsQty = 100
-    var autoBuyRevives = false
-    var reviveId = 205
-    var minRevives = 20
-    var buyRevivesQty = 50
+    var alerts: Bool = true
+    var reload: Bool = true
+    var off: Bool = false
+    var muted: Bool = false
+    var autoBuyBalls: Bool = false
+    var ballId: Int = 3
+    var minBalls: Int = 100
+    var keepBalls: Int = 300
+    var buyBallsQty: Int = 200
+    var autoBuyPotions: Bool = false
+    var potionId: Int = 0
+    var minPotions: Int = 50
+    var keepPotions: Int = 200
+    var buyPotionsQty: Int = 100
+    var potionFirst: Bool = true
+    var autoBuyRevives: Bool = false
+    var reviveId: Int = 205
+    var minRevives: Int = 20
+    var keepRevives: Int = 60
+    var buyRevivesQty: Int = 50
+    var goldFloor: Int = 5000
+    var livesEnabled: Bool = false
+    var twitchSlotChoices: [String] = ["auto", "auto"]
+    var kickSlotChoices: [String] = ["auto", "auto"]
+    var autoRedeemTwitch: String = ""
+    var autoRedeemKick: String = ""
+
+    init(name: String, alerts: Bool = true, reload: Bool = true, profileSlot: Int = 1) {
+        self.profileSlot = profileSlot
+        self.name = name
+        self.alerts = alerts
+        self.reload = reload
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        profileSlot = try c.decodeIfPresent(Int.self, forKey: .profileSlot) ?? 1
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Conta"
+        alerts = try c.decodeIfPresent(Bool.self, forKey: .alerts) ?? true
+        reload = try c.decodeIfPresent(Bool.self, forKey: .reload) ?? true
+        off = try c.decodeIfPresent(Bool.self, forKey: .off) ?? false
+        muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
+        autoBuyBalls = try c.decodeIfPresent(Bool.self, forKey: .autoBuyBalls) ?? false
+        ballId = try c.decodeIfPresent(Int.self, forKey: .ballId) ?? 3
+        minBalls = try c.decodeIfPresent(Int.self, forKey: .minBalls) ?? 100
+        keepBalls = try c.decodeIfPresent(Int.self, forKey: .keepBalls) ?? 300
+        buyBallsQty = try c.decodeIfPresent(Int.self, forKey: .buyBallsQty) ?? 200
+        autoBuyPotions = try c.decodeIfPresent(Bool.self, forKey: .autoBuyPotions) ?? false
+        potionId = try c.decodeIfPresent(Int.self, forKey: .potionId) ?? 0
+        minPotions = try c.decodeIfPresent(Int.self, forKey: .minPotions) ?? 50
+        keepPotions = try c.decodeIfPresent(Int.self, forKey: .keepPotions) ?? 200
+        buyPotionsQty = try c.decodeIfPresent(Int.self, forKey: .buyPotionsQty) ?? 100
+        potionFirst = try c.decodeIfPresent(Bool.self, forKey: .potionFirst) ?? true
+        autoBuyRevives = try c.decodeIfPresent(Bool.self, forKey: .autoBuyRevives) ?? false
+        reviveId = try c.decodeIfPresent(Int.self, forKey: .reviveId) ?? 205
+        minRevives = try c.decodeIfPresent(Int.self, forKey: .minRevives) ?? 20
+        keepRevives = try c.decodeIfPresent(Int.self, forKey: .keepRevives) ?? 60
+        buyRevivesQty = try c.decodeIfPresent(Int.self, forKey: .buyRevivesQty) ?? 50
+        goldFloor = try c.decodeIfPresent(Int.self, forKey: .goldFloor) ?? 5000
+        livesEnabled = try c.decodeIfPresent(Bool.self, forKey: .livesEnabled) ?? false
+        twitchSlotChoices = try c.decodeIfPresent([String].self, forKey: .twitchSlotChoices) ?? ["auto", "auto"]
+        kickSlotChoices = try c.decodeIfPresent([String].self, forKey: .kickSlotChoices) ?? ["auto", "auto"]
+        autoRedeemTwitch = try c.decodeIfPresent(String.self, forKey: .autoRedeemTwitch) ?? ""
+        autoRedeemKick = try c.decodeIfPresent(String.self, forKey: .autoRedeemKick) ?? ""
+    }
 
     func toOptionsDict() -> [String: Any] {
         [
+            "ProfileSlot": profileSlot,
             "Name": name,
             "Alerts": alerts,
             "AutoReload": reload,
+            "Off": off,
+            "Muted": muted,
             "AutoBuyBalls": autoBuyBalls,
             "BallId": ballId,
             "MinBalls": minBalls,
+            "KeepBalls": keepBalls,
             "BuyBallsQty": buyBallsQty,
             "AutoBuyPotions": autoBuyPotions,
             "PotionId": potionId,
             "MinPotions": minPotions,
+            "KeepPotions": keepPotions,
             "BuyPotionsQty": buyPotionsQty,
+            "PotionFirst": potionFirst,
             "AutoBuyRevives": autoBuyRevives,
             "ReviveId": reviveId,
             "MinRevives": minRevives,
-            "BuyRevivesQty": buyRevivesQty
+            "KeepRevives": keepRevives,
+            "BuyRevivesQty": buyRevivesQty,
+            "GoldFloor": goldFloor,
+            "LivesEnabled": livesEnabled,
+            "TwitchSlotChoices": twitchSlotChoices,
+            "KickSlotChoices": kickSlotChoices,
+            "AutoRedeemTwitch": autoRedeemTwitch,
+            "AutoRedeemKick": autoRedeemKick
         ]
     }
 }
@@ -51,17 +116,35 @@ private final class SidebarMessages: NSObject, WKScriptMessageHandler {
 
 @MainActor
 final class Sidebar: WKWebView, WKNavigationDelegate {
-    private let accounts: [AccountPane]
+    var accounts: [AccountPane]
     private let extensions: PanelExtensions?
     private let defaults: UserDefaults
     private var ready = false
     private var wishlistData: Any?
     private var wishlistFetchedAt = Date.distantPast
+    var lives: LivesManager?
+    var updater: AutoUpdater?
     var screenCount = 2 { didSet { refresh() } }
     var layoutMode = "grid" { didSet { refresh() } }
+    var stackedTwo = false { didSet { refresh() } }
+    var focusedIndex = 0 { didSet { refresh() } }
+    var zoomLevel = 1.0 { didSet { refresh() } }
+    var ultraEnabled = false { didSet { refresh() } }
+    var reduceMotionEnabled = true { didSet { refresh() } }
+    var echoEnabled = false { didSet { refresh() } }
+    var ramText = "" { didSet { refresh() } }
+    var mode = DisplayMode.system { didSet { refresh() } }
+
     var onScreenCountRequested: ((Int) -> Void)?
     var onLayoutToggleRequested: (() -> Void)?
-    var mode = DisplayMode.system { didSet { refresh() } }
+    var onStackedTwoToggleRequested: (() -> Void)?
+    var onFocusRequested: ((Int) -> Void)?
+    var onZoomRequested: ((Double) -> Void)?
+    var onUltraToggleRequested: (() -> Void)?
+    var onReduceMotionToggleRequested: (() -> Void)?
+    var onEchoToggleRequested: (() -> Void)?
+    var onSwapRequested: ((Int, Int) -> Void)?
+    var onPowerToggled: ((Int) -> Void)?
 
     init(accounts: [AccountPane], extensions: PanelExtensions?, defaults: UserDefaults) {
         self.accounts = accounts
@@ -77,7 +160,11 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         underPageBackgroundColor = Identity.rail
         extensions?.changed = { [weak self] in self?.refresh() }
         for pane in accounts {
-            pane.onTelemetryChanged = { [weak self] in self?.refresh() }
+            pane.onTelemetryChanged = { [weak self] in
+                guard let self else { return }
+                self.persistAllSettings()
+                self.refresh()
+            }
         }
         loadSidebar()
     }
@@ -108,17 +195,23 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
     private func ensureWishlist(force: Bool = false) {
         if !force, wishlistData != nil, Date().timeIntervalSince(wishlistFetchedAt) < 300 { return }
         wishlistFetchedAt = Date()
-        guard let url = URL(string: "https://pokeidleguide.io/api/wishlist") else { return }
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-            guard let data, let obj = try? JSONSerialization.jsonObject(with: data) else { return }
-            DispatchQueue.main.async {
-                self?.wishlistData = obj
-                self?.refresh()
+        let urls = [
+            "https://pokeidleguide.io/api/wishlist",
+            "https://pokeidle-gg.pages.dev/api/wishlist"
+        ].compactMap(URL.init(string:))
+        Task {
+            for u in urls {
+                if let (data, _) = try? await URLSession.shared.data(from: u),
+                   let obj = try? JSONSerialization.jsonObject(with: data) {
+                    self.wishlistData = obj
+                    self.refresh()
+                    return
+                }
             }
-        }.resume()
+        }
     }
 
-    func refresh() {
+    func refresh(switchTab: String? = nil) {
         guard ready else { return }
         let addons: [[String: Any]] = (extensions?.items ?? []).map { item in
             let error = extensions?.failures[item.id]
@@ -131,10 +224,14 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         else if !addons.isEmpty { note = "Recarregue cada sessão para aplicar alterações." }
         else { note = "" }
         let activeCount = max(1, min(accounts.count, screenCount))
-        let activeAccounts: [[String: Any]] = accounts.prefix(activeCount).map { pane in
+        let activeAccounts: [[String: Any]] = accounts.prefix(activeCount).enumerated().map { idx, pane in
             [
+                "index": idx,
                 "name": pane.settings.name,
                 "reload": pane.settings.reload,
+                "off": pane.settings.off,
+                "muted": pane.settings.muted,
+                "focused": layoutMode == "focus" && focusedIndex == idx,
                 "options": pane.settings.toOptionsDict(),
                 "telemetry": pane.telemetry
             ]
@@ -143,6 +240,13 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
             "theme": mode.rawValue,
             "screenCount": activeCount,
             "layoutMode": layoutMode,
+            "stackedTwo": stackedTwo,
+            "focusedIndex": focusedIndex,
+            "zoom": zoomLevel,
+            "ultra": ultraEnabled,
+            "reduceMotion": reduceMotionEnabled,
+            "echo": echoEnabled,
+            "ramText": ramText,
             "accounts": activeAccounts,
             "addons": addons,
             "available": extensions != nil,
@@ -150,6 +254,9 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
             "note": note,
             "errors": false
         ]
+        if let switchTab { state["switchTab"] = switchTab }
+        if let updater { state["update"] = updater.toSidebarState() }
+        if let lives { state["lives"] = lives.toSidebarState(activeCount: activeCount) }
         if let wishlistData { state["wishlist"] = wishlistData }
         callAsyncJavaScript("render(state)", arguments: ["state": state], in: nil, in: .page) { _ in }
     }
@@ -159,6 +266,26 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         if let d = any as? Double { return Int(d) }
         if let s = any as? String { return Int(s) }
         return nil
+    }
+
+    private func doubleVal(_ any: Any?) -> Double? {
+        if let d = any as? Double { return d }
+        if let i = any as? Int { return Double(i) }
+        if let s = any as? String { return Double(s) }
+        return nil
+    }
+
+    private func parseChannelList(_ raw: String) -> [String] {
+        var out: [String] = []
+        var seen = Set<String>()
+        for p in raw.components(separatedBy: CharacterSet(charactersIn: ",;\n\r ")) {
+            let clean = p.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !clean.isEmpty, !seen.contains(clean) {
+                seen.insert(clean)
+                out.append(clean)
+            }
+        }
+        return out
     }
 
     fileprivate func receive(_ data: [String: Any]) {
@@ -174,6 +301,40 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
             if let count = Int(id) { onScreenCountRequested?(count) }
         case "layout":
             onLayoutToggleRequested?()
+        case "stack":
+            onStackedTwoToggleRequested?()
+        case "focus":
+            if let idx = Int(id) { onFocusRequested?(idx) }
+        case "zoom":
+            if let z = doubleVal(data["zoom"]) ?? Double(id) { onZoomRequested?(z) }
+        case "ultra":
+            onUltraToggleRequested?()
+        case "motion":
+            onReduceMotionToggleRequested?()
+        case "echo":
+            onEchoToggleRequested?()
+        case "updateCheck":
+            Task { await updater?.checkForUpdates(manual: true) }
+        case "updateNow":
+            Task { await updater?.triggerInteractive(in: self.window) }
+        case "mute":
+            if let side = intVal(data["side"]), accounts.indices.contains(side) {
+                var cfg = accounts[side].settings
+                cfg.muted.toggle()
+                save(cfg, for: side)
+            }
+        case "power":
+            if let side = intVal(data["side"]), accounts.indices.contains(side) {
+                onPowerToggled?(side)
+            }
+        case "swap":
+            if let a = intVal(data["side"]), let b = intVal(data["targetSide"]) {
+                onSwapRequested?(a, b)
+            }
+        case "reloadAccount":
+            if let side = intVal(data["side"]), accounts.indices.contains(side) {
+                accounts[side].manualReload()
+            }
         case "buy":
             guard let side = intVal(data["side"]), accounts.indices.contains(side),
                   let kind = data["kind"] as? String,
@@ -186,20 +347,79 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
             cfg.autoBuyBalls = (data["autoBalls"] as? Bool) ?? false
             if let v = intVal(data["ballId"]), v > 0 { cfg.ballId = v }
             if let v = intVal(data["minBalls"]), v >= 0 { cfg.minBalls = v }
-            if let v = intVal(data["buyBallsQty"]), v > 0 { cfg.buyBallsQty = v }
+            if let v = intVal(data["keepBalls"]), v >= 0 { cfg.keepBalls = max(cfg.minBalls, v) }
+            else if let v = intVal(data["buyBallsQty"]), v > 0 { cfg.buyBallsQty = v }
+
             cfg.autoBuyPotions = (data["autoPotions"] as? Bool) ?? false
-            if let v = intVal(data["potionId"]), v > 0 { cfg.potionId = v }
+            if let v = intVal(data["potionId"]), v >= 0 { cfg.potionId = v }
             if let v = intVal(data["minPotions"]), v >= 0 { cfg.minPotions = v }
-            if let v = intVal(data["buyPotionsQty"]), v > 0 { cfg.buyPotionsQty = v }
+            if let v = intVal(data["keepPotions"]), v >= 0 { cfg.keepPotions = max(cfg.minPotions, v) }
+            else if let v = intVal(data["buyPotionsQty"]), v > 0 { cfg.buyPotionsQty = v }
+            if let pf = data["potionFirst"] as? Bool { cfg.potionFirst = pf }
+
             cfg.autoBuyRevives = (data["autoRevives"] as? Bool) ?? false
             if let v = intVal(data["reviveId"]), v > 0 { cfg.reviveId = v }
             if let v = intVal(data["minRevives"]), v >= 0 { cfg.minRevives = v }
-            if let v = intVal(data["buyRevivesQty"]), v > 0 { cfg.buyRevivesQty = v }
+            if let v = intVal(data["keepRevives"]), v >= 0 { cfg.keepRevives = max(cfg.minRevives, v) }
+            else if let v = intVal(data["buyRevivesQty"]), v > 0 { cfg.buyRevivesQty = v }
+
+            if let gf = intVal(data["goldFloor"]) { cfg.goldFloor = max(0, gf) }
             save(cfg, for: side)
         case "refreshMarket":
             ensureWishlist(force: true)
             let activeCount = max(1, min(accounts.count, screenCount))
             for pane in accounts.prefix(activeCount) { pane.refreshMarket() }
+        case "livesToggleAccount":
+            guard let side = intVal(data["side"]), accounts.indices.contains(side) else { return }
+            var cfg = accounts[side].settings
+            cfg.livesEnabled = (data["enabled"] as? Bool) ?? false
+            save(cfg, for: side)
+            Task { await lives?.syncAccounts() }
+        case "livesOpenWindow":
+            guard let side = intVal(data["side"]), accounts.indices.contains(side) else { return }
+            lives?.showLivesWindow(side: side, mode: id)
+        case "livesSaveConfig":
+            if let claim = data["claimChest"] as? Bool { lives?.claimTwitchChest = claim }
+            if let et = data["extraTwitch"] as? String, !et.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lives?.extraTwitchChannels = parseChannelList(et)
+            }
+            if let ek = data["extraKick"] as? String, !ek.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lives?.extraKickChannels = parseChannelList(ek)
+            }
+            if let side = intVal(data["side"]), accounts.indices.contains(side) {
+                var cfg = accounts[side].settings
+                cfg.autoRedeemTwitch = (data["autoRedeemTwitch"] as? String) ?? ""
+                cfg.autoRedeemKick = (data["autoRedeemKick"] as? String) ?? ""
+                if let twC = data["twitchChoices"] as? [String], !twC.isEmpty { cfg.twitchSlotChoices = twC }
+                if let kkC = data["kickChoices"] as? [String], !kkC.isEmpty { cfg.kickSlotChoices = kkC }
+                save(cfg, for: side)
+            }
+            Task { await lives?.syncAccounts() }
+        case "livesRefreshPoints":
+            if let side = intVal(data["side"]), accounts.indices.contains(side) {
+                Task { await lives?.refreshAccountPoints(side: side) }
+            }
+        case "livesRedeem":
+            guard let side = intVal(data["side"]), accounts.indices.contains(side),
+                  let site = data["site"] as? String,
+                  let channel = data["channel"] as? String,
+                  let rewardId = data["rewardId"] as? String else { return }
+            let cost = intVal(data["cost"]) ?? 0
+            let title = (data["title"] as? String) ?? ""
+            let channelId = (data["channelId"] as? String) ?? ""
+            let prompt = (data["prompt"] as? String) ?? ""
+            Task {
+                let res = await lives?.redeemManual(
+                    side: side, site: site, channel: channel, rewardId: rewardId,
+                    cost: cost, title: title, channelId: channelId, prompt: prompt
+                ) ?? "Indisponível"
+                if res != "ok", let window = self.window {
+                    let alert = NSAlert()
+                    alert.messageText = "Resgate de Pontos"
+                    alert.informativeText = res
+                    alert.beginSheetModal(for: window)
+                }
+            }
         case "import":
             if let window, let extensions, !extensions.busy { extensions.choose(in: window) }
         case "extension":
@@ -243,9 +463,17 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         }
     }
 
+    func persistAllSettings() {
+        for (i, pane) in accounts.enumerated() {
+            defaults.set(try? JSONEncoder().encode(pane.settings), forKey: "sessao.\(i)")
+        }
+    }
+
     func save(_ config: SessionSettings, for index: Int) {
-        accounts[index].settings = config
-        defaults.set(try? JSONEncoder().encode(config), forKey: "sessao.\(index)")
+        var updated = config
+        updated.profileSlot = accounts[index].settings.profileSlot
+        accounts[index].settings = updated
+        defaults.set(try? JSONEncoder().encode(updated), forKey: "sessao.\(index)")
         refresh()
     }
 

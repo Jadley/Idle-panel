@@ -1,0 +1,92 @@
+name: Build e Release Automática (Auto-Update)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/IdlePanel.csproj'
+      - 'nativo/Info.plist'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-auto-idlepanel
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Garantir NSIS (makensis)
+        shell: powershell
+        run: |
+          if (!(Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y
+          }
+      - name: Compilar ZIP e Instalador Windows
+        shell: powershell
+        run: |
+          dotnet run --project test/windows/recuperacao/Teste.csproj
+          python scripts/empacotar-windows.py --destino dist
+          python scripts/instalador.py windows --dist dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-assets
+          path: |
+            dist/IdlePanel-Windows-x64-Setup.exe
+            dist/IdlePanel-v*-Windows-x64.zip
+
+  build-macos:
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar App e DMG macOS Apple Silicon
+        shell: bash
+        run: |
+          bash scripts/empacotar.sh dist
+          python3 scripts/instalador.py mac --dist dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-assets
+          path: |
+            dist/IdlePanel-macOS-Apple-Silicon.dmg
+            dist/IdlePanel-v*-macOS-Apple-Silicon.zip
+
+  publish-release:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Gerar SHA256SUMS.txt e publicar Release Latest no GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(python3 -c 'import plistlib; print(plistlib.load(open("nativo/Info.plist", "rb"))["CFBundleShortVersionString"])')"
+          cd release-assets
+          sha256sum IdlePanel-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" IdlePanel-* SHA256SUMS.txt --clobber
+            gh release edit "$tag" --draft=false --latest
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "IdlePanel ${tag#v} · Windows e macOS" --generate-notes --latest IdlePanel-* SHA256SUMS.txt
+          fi

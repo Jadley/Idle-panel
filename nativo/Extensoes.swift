@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import UniformTypeIdentifiers
 import WebKit
 
@@ -96,21 +97,75 @@ final class ExtensionLibrary: PanelExtensions {
         items = updated
     }
 
+    private static let bundledPackages: [(file: String, sha256: String, enableByDefault: Bool)] = [
+        ("Hunt-for-PokeIdle-1.0.20.zip", "8425c5d25d0f2a31acb958be1719b8db53514fc9c69fb2a5ec81bd9a3ccf2150", false),
+        ("Auto-Hunt-for-PokeIdle-1.1.1.zip", "4c9e1d9601842ee20efcf7fa3bdaae0083eb425ca001bffe84c0eacb5362c98c", true)
+    ]
+
+    private static func isHuntFamily(_ name: String) -> Bool {
+        let low = name.lowercased()
+        return low == "/hunt for pokeidle" || low == "auto hunt for pokeidle"
+    }
+
     func restore() async {
         busy = true
         defer { busy = false }
-        guard FileManager.default.fileExists(atPath: catalog.path) else { return }
-        do {
-            items = try JSONDecoder().decode([InstalledExtension].self, from: Data(contentsOf: catalog))
-        } catch {
-            let alert = NSAlert(error: error)
-            alert.messageText = "Não foi possível ler o catálogo de extensões."
-            alert.runModal()
-            return
+        let fm = FileManager.default
+        if fm.fileExists(atPath: catalog.path) {
+            do {
+                items = try JSONDecoder().decode([InstalledExtension].self, from: Data(contentsOf: catalog))
+            } catch {
+                let alert = NSAlert(error: error)
+                alert.messageText = "Não foi possível ler o catálogo de extensões."
+                alert.runModal()
+                return
+            }
         }
+        await installBundledIfNeeded()
         for item in items where item.enabled {
             do { try await activate(item) }
             catch { failures[item.id] = error.localizedDescription }
+        }
+    }
+
+    private func installBundledIfNeeded() async {
+        guard let bundledDir = Bundle.main.resourceURL?.appendingPathComponent("Extensoes", isDirectory: true),
+              FileManager.default.fileExists(atPath: bundledDir.path) else { return }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        var updated = items
+        var changedAny = false
+        for pkg in Self.bundledPackages {
+            let key = "bundled.\(pkg.file)"
+            if UserDefaults.standard.bool(forKey: key) { continue }
+            let src = bundledDir.appendingPathComponent(pkg.file)
+            guard let data = try? Data(contentsOf: src) else { continue }
+            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            guard digest == pkg.sha256 else { continue }
+            let id = UUID()
+            let dest = root.appendingPathComponent(id.uuidString + ".zip")
+            do {
+                try data.write(to: dest, options: .atomic)
+                let ext = try await WKWebExtension(resourceBaseURL: dest)
+                guard let name = ext.displayName, !updated.contains(where: { $0.name == name }) else {
+                    try? fm.removeItem(at: dest)
+                    UserDefaults.standard.set(true, forKey: key)
+                    continue
+                }
+                if pkg.enableByDefault && Self.isHuntFamily(name) {
+                    for i in updated.indices where Self.isHuntFamily(updated[i].name) {
+                        updated[i].enabled = false
+                    }
+                }
+                updated.append(InstalledExtension(id: id, name: name, archive: true, enabled: pkg.enableByDefault))
+                UserDefaults.standard.set(true, forKey: key)
+                changedAny = true
+            } catch {
+                try? fm.removeItem(at: dest)
+            }
+        }
+        if changedAny {
+            try? save(updated)
         }
     }
 
@@ -159,12 +214,23 @@ final class ExtensionLibrary: PanelExtensions {
         defer { busy = false }
         var updated = items
         updated[index].enabled = flag
-        if flag && contexts[id] == nil {
-            do {
-                try await activate(updated[index])
-                do { try save(updated) } catch { try deactivate(id); throw error }
-            } catch { failures[id] = error.localizedDescription; throw error }
-        } else if !flag {
+        if flag {
+            if Self.isHuntFamily(updated[index].name) {
+                for i in updated.indices where i != index && Self.isHuntFamily(updated[i].name) && updated[i].enabled {
+                    try? deactivate(updated[i].id)
+                    updated[i].enabled = false
+                    failures[updated[i].id] = nil
+                }
+            }
+            if contexts[id] == nil {
+                do {
+                    try await activate(updated[index])
+                    do { try save(updated) } catch { try deactivate(id); throw error }
+                } catch { failures[id] = error.localizedDescription; throw error }
+            } else {
+                try save(updated)
+            }
+        } else {
             try save(updated)
             do { try deactivate(id) } catch { updated[index].enabled = true; try save(updated); throw error }
             failures[id] = nil

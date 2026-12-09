@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>IdlePanel</AssemblyName>
     <Product>IdlePanel</Product>
-    <Version>0.6.2</Version>
+    <Version>0.8.0</Version>
     <ApplicationIcon>Painel.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DebugType>none</DebugType>
@@ -27,5 +27,7 @@
     <InternalsVisibleTo Include="TesteWebView" />
     <EmbeddedResource Include="../interface/sidebar.html" LogicalName="sidebar.html" />
     <EmbeddedResource Include="../nativo/EstadoDoJogo.js" LogicalName="EstadoDoJogo.js" />
+    <None Include="../downloads/Hunt-for-PokeIdle-1.0.20.zip" Link="Extensoes/Hunt-for-PokeIdle-1.0.20.zip" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../downloads/Auto-Hunt-for-PokeIdle-1.1.1.zip" Link="Extensoes/Auto-Hunt-for-PokeIdle-1.1.1.zip" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

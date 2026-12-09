@@ -31,13 +31,14 @@
 }
 * { box-sizing:border-box }
 body { margin:0; min-height:100vh; color:var(--ink); background:var(--bg);
-  font:12px/1.38 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; overflow-wrap:anywhere }
+  font:12px/1.36 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; overflow-wrap:anywhere }
 body::before { content:""; position:fixed; inset:0; pointer-events:none; z-index:-1;
   background:radial-gradient(ellipse 120% 35% at 95% 0,var(--wash),transparent 83%),
     radial-gradient(ellipse 120% 28% at 0 100%,var(--wash),transparent 84%) }
-main { padding:0 10px 18px }
-header { padding:11px 2px 10px; display:flex; align-items:center; justify-content:space-between; gap:6px; border-bottom:1px solid var(--line); font-size:15px; font-weight:680; letter-spacing:-.4px }
+main { padding:0 10px 20px }
+header { padding:10px 2px 9px; display:flex; align-items:center; justify-content:space-between; gap:6px; border-bottom:1px solid var(--line); font-size:15px; font-weight:680; letter-spacing:-.4px }
 .brand { display:flex; align-items:center; gap:7px }
+.ram-pill { font:600 9.5px ui-monospace,Consolas,monospace; color:var(--muted); background:var(--surface); border:1px solid var(--line); padding:2px 5px; border-radius:5px }
 .fold { width:20px; height:17px; position:relative; display:inline-block }
 .fold::before,.fold::after { content:""; position:absolute; top:2px; width:8px; height:11.5px }
 .fold::before { left:1px; box-sizing:border-box; border:1.6px solid #B7A6FF; transform:skewY(17deg) }
@@ -45,40 +46,50 @@ header { padding:11px 2px 10px; display:flex; align-items:center; justify-conten
 
 button { font:inherit; color:inherit; cursor:pointer; text-align:left; background:none; border:none; padding:0 }
 button:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
-button:disabled { cursor:default; opacity:.55 }
+button:disabled { cursor:default; opacity:.5 }
 
-/* Barra de telas + Abas principais */
-.screen-bar { display:grid; grid-template-columns:repeat(4,1fr) auto; gap:4px; margin-top:9px }
-.pill { background:var(--surface); border:1px solid var(--line); border-radius:7px; padding:4px 0; text-align:center; font:650 11px ui-monospace,Consolas,monospace; color:var(--muted) }
+/* Barras de topo */
+.screen-bar { display:grid; grid-template-columns:repeat(4,1fr) auto; gap:4px; margin-top:8px }
+.quick-bar { display:grid; grid-template-columns:repeat(3,1fr) auto; gap:4px; margin-top:5px }
+.focus-bar { display:grid; grid-template-columns:repeat(4,1fr) auto; gap:4px; margin-top:5px; padding:5px; background:var(--violet-bg); border:1px solid var(--violet); border-radius:8px }
+.pill { background:var(--surface); border:1px solid var(--line); border-radius:7px; padding:4px 3px; text-align:center; font:650 10.5px ui-monospace,Consolas,monospace; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .pill:hover { border-color:var(--focus); color:var(--ink) }
 .pill.active { background:var(--violet-bg); border-color:var(--violet); color:var(--violet) }
+.pill.on-green { background:var(--leaf-bg); border-color:var(--leaf); color:var(--leaf) }
 .pill.layout { padding:4px 7px; font-family:inherit; font-weight:600 }
+select.pill-sel { background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:3px 4px; font:650 10.5px ui-monospace,Consolas,monospace; cursor:pointer }
 
-.tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:9px 0 11px; background:var(--surface); padding:3px; border-radius:9px; border:1px solid var(--line) }
-.tab { text-align:center; padding:5px 2px; border-radius:6px; font-weight:650; font-size:11px; color:var(--muted) }
+.tabs { display:grid; grid-template-columns:repeat(5,1fr); gap:3px; margin:8px 0 10px; background:var(--surface); padding:3px; border-radius:9px; border:1px solid var(--line) }
+.tab { text-align:center; padding:5px 1px; border-radius:6px; font-weight:650; font-size:10.5px; color:var(--muted); position:relative }
 .tab:hover { color:var(--ink) }
 .tab.active { background:var(--wash); color:var(--ink); box-shadow:var(--shadow) }
+.tab-dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--leaf); margin-left:3px; vertical-align:middle }
 
-.sec-head { display:flex; align-items:center; justify-content:space-between; margin:12px 1px 6px }
-h2 { margin:0; color:var(--muted); font:650 9.5px/1.3 ui-monospace,Consolas,monospace; text-transform:uppercase; letter-spacing:1.1px }
-.mini-btn { background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:2px 7px; font-size:10.5px; font-weight:600; color:var(--muted) }
+.sec-head { display:flex; align-items:center; justify-content:space-between; margin:11px 1px 5px; gap:6px }
+h2 { margin:0; color:var(--muted); font:650 9.5px/1.3 ui-monospace,Consolas,monospace; text-transform:uppercase; letter-spacing:1.05px }
+.mini-btn { background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:3px 7px; font-size:10px; font-weight:650; color:var(--muted); text-align:center }
 .mini-btn:hover { border-color:var(--focus); color:var(--ink) }
+.mini-btn.ok { color:var(--leaf); border-color:var(--leaf); background:var(--leaf-bg) }
+.mini-btn.warn { color:var(--amber); border-color:var(--amber); background:var(--amber-bg) }
+.mini-btn.danger { color:var(--red); border-color:var(--red); background:var(--red-bg) }
 
 .rows { display:grid; gap:var(--gap) }
 .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:8px 9px; box-shadow:var(--shadow); display:grid; gap:6px }
 
-/* Cartões de sessão / combate */
+/* Cartões de sessão */
 .session { --accent:var(--violet); --tint:var(--violet-bg); background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:8px 9px; display:grid; gap:6px; width:100% }
 .session[data-side="1"] { --accent:var(--leaf); --tint:var(--leaf-bg) }
 .session[data-side="2"] { --accent:var(--cyan); --tint:var(--cyan-bg) }
 .session[data-side="3"] { --accent:var(--amber); --tint:var(--amber-bg) }
+.session.off-card { opacity:.68; border-style:dashed }
 .session:hover { border-color:var(--accent) }
 .session-top { display:grid; grid-template-columns:26px minmax(0,1fr) auto; align-items:center; gap:7px }
 .number { display:grid; place-items:center; height:24px; border-radius:6px; color:var(--accent); background:var(--tint); font:650 10.5px ui-monospace,Consolas,monospace }
 .name,.sub { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .name { font-size:12px; font-weight:650 }
 .sub { color:var(--muted); font-size:10px }
-.gold-tag { font:650 10.5px ui-monospace,Consolas,monospace; color:var(--amber); background:var(--amber-bg); padding:2px 6px; border-radius:5px }
+.gold-tag { font:650 10px ui-monospace,Consolas,monospace; color:var(--amber); background:var(--amber-bg); padding:2px 6px; border-radius:5px }
+.ctrl-row { display:flex; flex-wrap:wrap; gap:4px; padding-top:4px; border-top:1px dashed var(--line) }
 
 .tele-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding-top:5px; border-top:1px dashed var(--line) }
 .metric { background:var(--bg); border-radius:6px; padding:3px 5px }
@@ -88,7 +99,7 @@ h2 { margin:0; color:var(--muted); font:650 9.5px/1.3 ui-monospace,Consolas,mono
 .tele-foot { display:flex; justify-content:space-between; gap:5px; color:var(--muted); font-size:9.5px }
 .tele-foot span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 
-/* Lista de mercado / shinies / oportunidades */
+/* Mercado */
 .mkt-list { display:grid; gap:5px }
 .mkt-row { background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:6px 7px; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px }
 .mkt-title { font-weight:650; font-size:11.5px; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
@@ -100,29 +111,42 @@ h2 { margin:0; color:var(--muted); font:650 9.5px/1.3 ui-monospace,Consolas,mono
 .mkt-badge.hot { background:var(--amber-bg); color:var(--amber) }
 .mkt-badge.shiny { background:var(--violet-bg); color:var(--violet) }
 
-/* Bolsa & Auto-Compra */
+/* Bolsa & Recompra Inteligente */
 .acc-selector { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin-bottom:6px }
 .stock-chips { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px }
-.stock-chip { background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:5px 7px; display:flex; align-items:center; justify-content:space-between; gap:5px }
+.stock-chip { background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:5px 6px; display:flex; align-items:center; justify-content:space-between; gap:4px }
 .stock-chip.low { border-color:var(--red); background:var(--red-bg) }
+.stock-chip.best { border-color:var(--leaf) }
 .sc-info { min-width:0 }
-.sc-name { display:block; font-weight:600; font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.sc-qty { font:700 11px ui-monospace,Consolas,monospace; color:var(--ink) }
+.sc-name { display:block; font-weight:600; font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.sc-meta { display:block; color:var(--muted); font-size:8.5px }
+.sc-qty { font:700 10.5px ui-monospace,Consolas,monospace; color:var(--ink) }
 .stock-chip.low .sc-qty { color:var(--red) }
-.buy-btn { background:var(--surface); border:1px solid var(--line); border-radius:5px; padding:3px 6px; font:650 10px ui-monospace,Consolas,monospace; color:var(--leaf); flex:none }
+.buy-actions { display:flex; gap:2px; flex:none }
+.buy-btn { background:var(--surface); border:1px solid var(--line); border-radius:5px; padding:2px 4px; font:650 9.5px ui-monospace,Consolas,monospace; color:var(--leaf) }
 .buy-btn:hover { border-color:var(--leaf); background:var(--leaf-bg) }
 
 .auto-rule { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px; display:grid; gap:5px }
-.auto-head { display:flex; align-items:center; justify-content:space-between; gap:6px; font-weight:650; font-size:11.5px }
-.auto-head label { display:flex; align-items:center; gap:6px; cursor:pointer }
-.auto-grid { display:grid; grid-template-columns:1.3fr 1fr 1fr; gap:5px }
+.auto-head { display:flex; align-items:center; justify-content:space-between; gap:6px; font-weight:650; font-size:11px }
+.auto-head label { display:flex; align-items:center; gap:5px; cursor:pointer }
+.auto-grid { display:grid; grid-template-columns:1.35fr 1fr 1fr; gap:4px }
+.auto-grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:5px }
 .field label { display:block; color:var(--muted); font-size:9px; margin-bottom:2px }
-.field input,.field select { width:100%; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:5px; padding:3px 5px; font:600 10.5px ui-monospace,Consolas,monospace }
-.save-bar { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:4px }
-.save-btn { background:var(--violet-bg); border:1px solid var(--violet); color:var(--violet); border-radius:6px; padding:5px 10px; font-weight:650; font-size:11px; text-align:center }
+.field input,.field select,.field textarea { width:100%; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:5px; padding:3px 5px; font:600 10.5px ui-monospace,Consolas,monospace }
+.save-bar { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:3px }
+.save-btn { background:var(--violet-bg); border:1px solid var(--violet); color:var(--violet); border-radius:6px; padding:4px 10px; font-weight:650; font-size:11px; text-align:center }
 .save-btn:hover { opacity:.9 }
 
-.tip-text { margin:0; color:var(--muted); font-size:10px; line-height:1.35 }
+/* Central de Lives */
+.live-chan { background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:6px 7px; display:grid; gap:4px }
+.live-chan-top { display:flex; justify-content:space-between; align-items:center; gap:6px }
+.pkg-row { display:flex; flex-wrap:wrap; gap:3px }
+.pkg-btn { background:var(--surface); border:1px solid var(--line); border-radius:5px; padding:2px 6px; font:650 9.5px ui-monospace,Consolas,monospace; color:var(--ink) }
+.pkg-btn.ready { border-color:var(--leaf); background:var(--leaf-bg); color:var(--leaf) }
+.pkg-btn:hover:not(:disabled) { border-color:var(--focus) }
+.log-box { max-height:110px; overflow-y:auto; font:500 9.5px/1.35 ui-monospace,Consolas,monospace; color:var(--muted); display:grid; gap:2px; background:var(--bg); padding:5px 6px; border-radius:6px; border:1px solid var(--line) }
+
+.tip-text { margin:0; color:var(--muted); font-size:9.8px; line-height:1.35 }
 .addon,.import,.retry { width:100%; background:var(--surface); border:1px solid var(--line); border-radius:8px; min-height:30px; padding:5px 8px; display:flex; gap:7px; align-items:center; font-size:11.5px; font-weight:550 }
 .addon:hover,.import:hover,.retry:hover { background:var(--wash); border-color:var(--focus) }
 .import { background:transparent; border-style:dashed }
@@ -135,60 +159,78 @@ h2 { margin:0; color:var(--muted); font:650 9.5px/1.3 ui-monospace,Consolas,mono
 </head>
 <body><main>
 <header>
-  <span class="brand"><span class="fold" aria-hidden="true"></span>IdlePanel</span>
-  <button type="button" class="mini-btn" id="btn-refresh-mkt" title="Atualizar dados do Market e Shinies agora">↻ Market</button>
+  <span class="brand">
+    <span class="fold" aria-hidden="true"></span>IdlePanel
+    <span class="ram-pill" id="ram-pill" hidden>RAM —</span>
+  </span>
+  <span style="display:flex;gap:4px;align-items:center">
+    <button type="button" class="mini-btn" id="btn-update-top" title="Verificar ou instalar atualizações direto do GitHub">🔄 Update</button>
+    <button type="button" class="mini-btn" id="btn-refresh-mkt" title="Atualizar dados do Market e Shinies agora">↻ Market</button>
+  </span>
 </header>
 
 <div class="screen-bar" id="screen-bar"></div>
+<div class="quick-bar" id="quick-bar"></div>
+<div class="focus-bar" id="focus-bar" hidden></div>
 
 <nav class="tabs" aria-label="Seções do painel">
-  <button type="button" class="tab active" data-tab="market">Mercado</button>
-  <button type="button" class="tab" data-tab="bag">Bolsa/Auto</button>
-  <button type="button" class="tab" data-tab="combat">Combate</button>
+  <button type="button" class="tab active" data-tab="market">Market</button>
+  <button type="button" class="tab" data-tab="bag">Recompra</button>
+  <button type="button" class="tab" data-tab="lives" id="tab-lives">Lives</button>
+  <button type="button" class="tab" data-tab="combat">Farm</button>
   <button type="button" class="tab" data-tab="config">Contas</button>
 </nav>
 
 <!-- ABA 1: MERCADO & SHINIES -->
 <div id="pane-market">
-  <div class="sec-head">
-    <h2>✨ Encomendas Shiny (R$ / Alta Demanda)</h2>
-  </div>
+  <div class="sec-head"><h2>✨ Encomendas Shiny (R$ / Alta Demanda)</h2></div>
   <div class="card" id="wishlist-box"></div>
 
-  <div class="sec-head">
-    <h2>🔥 Oportunidades &amp; Abaixo da Média</h2>
-  </div>
+  <div class="sec-head"><h2>🔥 Oportunidades &amp; Abaixo da Média</h2></div>
   <div class="card" id="deals-box"></div>
 
-  <div class="sec-head">
-    <h2>📈 Mais Vendidos Agora (7 dias)</h2>
-  </div>
+  <div class="sec-head"><h2>📈 Mais Vendidos Agora (7 dias)</h2></div>
   <div class="card" id="hot-box"></div>
 
-  <div class="sec-head">
-    <h2>💎 Shinies Caros no Market</h2>
-  </div>
+  <div class="sec-head"><h2>💎 Shinies Caros no Market</h2></div>
   <div class="card" id="shinies-box"></div>
 
-  <div class="sec-head">
-    <h2>⚡ Últimas Vendas Globais</h2>
-  </div>
+  <div class="sec-head"><h2>⚡ Últimas Vendas Globais</h2></div>
   <div class="card" id="sales-box"></div>
 </div>
 
-<!-- ABA 2: BOLSA & AUTO-COMPRA -->
+<!-- ABA 2: BOLSA & RECOMPRA INTELIGENTE -->
 <div id="pane-bag" hidden>
   <div class="sec-head"><h2>Selecionar Conta</h2></div>
   <div class="acc-selector" id="bag-accounts"></div>
 
-  <div class="sec-head"><h2>Estoque &amp; Compra Rápida (+100)</h2></div>
+  <div class="sec-head"><h2>Estoque &amp; Compra Rápida</h2></div>
   <div class="card" id="bag-stock"></div>
 
-  <div class="sec-head"><h2>Compra Automática (Pokébola, Poção, Revive)</h2></div>
+  <div class="sec-head"><h2>Recompra Inteligente (Piso + Custo/HP)</h2></div>
   <div class="card" id="bag-auto"></div>
+
+  <div class="sec-head"><h2>Registro da Recompra</h2></div>
+  <div class="card"><div class="log-box" id="bag-log"></div></div>
 </div>
 
-<!-- ABA 3: COMBATE & FARM -->
+<!-- ABA 3: CENTRAL DE LIVES (TWITCH & KICK) -->
+<div id="pane-lives" hidden>
+  <div class="sec-head">
+    <h2>📺 Lives &amp; Pontos (Twitch / Kick)</h2>
+    <button type="button" class="mini-btn" id="btn-refresh-pts">↻ Pontos</button>
+  </div>
+  <div class="acc-selector" id="lives-accounts"></div>
+  <div class="card" id="lives-controls"></div>
+
+  <div class="sec-head"><h2>Saldo &amp; Resgate de Bônus (+15%)</h2></div>
+  <div class="card" id="lives-channels"></div>
+
+  <div class="sec-head"><h2>Histórico de Baús &amp; Resgates</h2></div>
+  <div class="card"><div class="log-box" id="lives-log"></div></div>
+</div>
+
+<!-- ABA 4: COMBATE & FARM -->
 <div id="pane-combat" hidden>
   <div class="sec-head"><h2>Resumo Combinado</h2></div>
   <div class="card" id="combat-totals"></div>
@@ -197,9 +239,12 @@ h2 { margin:0; color:var(--muted); font:650 9.5px/1.3 ui-monospace,Consolas,mono
   <div class="rows" id="combat-sessions"></div>
 </div>
 
-<!-- ABA 4: CONTAS & EXTENSÕES -->
+<!-- ABA 5: CONTAS & EXTENSÕES -->
 <div id="pane-config" hidden>
-  <div class="sec-head"><h2>Configurar Sessões</h2></div>
+  <div class="sec-head"><h2>Atualização (GitHub)</h2></div>
+  <div class="card" id="update-box"></div>
+
+  <div class="sec-head"><h2>Gerenciar Contas (Foco, Som, Energia, Ordem)</h2></div>
   <div class="rows" id="sessions"></div>
 
   <div class="sec-head"><h2>Extensões</h2></div>
@@ -213,8 +258,52 @@ const system = matchMedia("(prefers-color-scheme: dark)");
 const nf = new Intl.NumberFormat("pt-BR");
 const nfc = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const ZOOM_LEVELS = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
 
-let theme = "system", currentTab = "market", selectedSide = 0, lastState = null, autoDirty = false;
+let theme = "system", currentTab = "market", selectedSide = 0, lastState = null;
+let autoDirty = false, livesDirty = false;
+let autoLockUntil = 0, livesLockUntil = 0;
+
+function bindStableSelect(sel) {
+  const isOpen = () => (sel.__ipOpenUntil || 0) > Date.now();
+  sel.addEventListener("pointerdown", () => {
+    sel.__ipOpenUntil = isOpen() ? 0 : Date.now() + 20000;
+    if (!sel.__ipOpenUntil) setTimeout(flushDeferredRender, 0);
+  });
+  sel.addEventListener("keydown", e => {
+    if (e.key === " " || e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp" || (e.altKey && e.key.startsWith("Arrow"))) {
+      sel.__ipOpenUntil = Date.now() + 20000;
+    }
+  });
+  const markClosed = () => { sel.__ipOpenUntil = 0; };
+  sel.addEventListener("change", markClosed);
+  sel.addEventListener("blur", markClosed);
+  return sel;
+}
+
+function isControlBusy(node) {
+  return !!node && (document.activeElement === node || (node.__ipOpenUntil || 0) > Date.now());
+}
+
+function syncSelect(sel, entries, selectedVal, allowValueSync, force = false) {
+  if (!sel) return;
+  if (!force && isControlBusy(sel)) return;
+  const wanted = String(selectedVal ?? "");
+  const sig = entries.map(([v, t]) => `${v}\u0001${t}`).join("\u0002");
+  if (sel.dataset.sig !== sig) {
+    sel.dataset.sig = sig;
+    sel.replaceChildren(...entries.map(([val, txt]) => {
+      const o = el("option", "", txt);
+      o.value = String(val);
+      return o;
+    }));
+    sel.value = wanted;
+    return;
+  }
+  if ((allowValueSync || force) && sel.value !== wanted) {
+    sel.value = wanted;
+  }
+}
 
 const fmt = v => !v || !(v > 0) ? "0" : (v >= 10000 ? nfc.format(Math.round(v)) : nf.format(Math.round(v)));
 const fmtEta = perHour => {
@@ -240,22 +329,36 @@ function el(tag, cls, text = "") {
   return node;
 }
 
-// Alternância de abas
+function setActiveTab(tabId) {
+  currentTab = tabId;
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
+  for (const id of ["market", "bag", "lives", "combat", "config"]) {
+    document.getElementById("pane-" + id).hidden = id !== tabId;
+  }
+  autoDirty = false;
+  livesDirty = false;
+  autoLockUntil = 0;
+  livesLockUntil = 0;
+}
+
 document.querySelectorAll(".tab").forEach(btn => {
   btn.addEventListener("click", () => {
-    currentTab = btn.dataset.tab;
-    document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b === btn));
-    for (const id of ["market", "bag", "combat", "config"]) {
-      document.getElementById("pane-" + id).hidden = id !== currentTab;
+    setActiveTab(btn.dataset.tab);
+    if (lastState) {
+      lastState.switchTab = undefined;
+      renderTopBars(lastState);
+      renderMarket(lastState);
+      renderBag(lastState, true);
+      renderLives(lastState, true);
+      renderCombat(lastState);
+      renderConfig(lastState);
     }
-    autoDirty = false;
-    if (lastState) render(lastState);
   });
 });
 
-document.getElementById("btn-refresh-mkt").addEventListener("click", () => {
-  send({ action: "refreshMarket" });
-});
+document.getElementById("btn-update-top").addEventListener("click", () => send({ action: "updateNow" }));
+document.getElementById("btn-refresh-mkt").addEventListener("click", () => send({ action: "refreshMarket" }));
+document.getElementById("btn-refresh-pts").addEventListener("click", () => send({ action: "livesRefreshPoints", side: selectedSide }));
 
 function pickMarketTelemetry(accounts) {
   for (const a of accounts) {
@@ -266,8 +369,126 @@ function pickMarketTelemetry(accounts) {
   return accounts[0]?.telemetry || {};
 }
 
+function renderTopBars(state) {
+  const ramPill = document.getElementById("ram-pill");
+  if (state.memoryMb > 0) {
+    ramPill.hidden = false;
+    ramPill.textContent = `${state.memoryMb} MB`;
+  } else if (state.ramText) {
+    ramPill.hidden = false;
+    ramPill.textContent = state.ramText;
+  }
+
+  // Barra 1: Quantidade de telas + Layout
+  const sc = state.screenCount || state.accounts.length || 2;
+  const screenBar = document.getElementById("screen-bar");
+  const btns = [1, 2, 3, 4].map(n => {
+    const b = el("button", "pill" + (n === sc ? " active" : ""), n + (n === 1 ? " tela" : " telas"));
+    b.type = "button";
+    b.addEventListener("click", () => send({ action: "screens", id: String(n) }));
+    return b;
+  });
+  if (state.layoutMode === "focus") {
+    const lb = el("button", "pill layout active", "⛶ Sair");
+    lb.type = "button";
+    lb.title = "Sair do modo ampliado";
+    lb.addEventListener("click", () => send({ action: "layout" }));
+    btns.push(lb);
+  } else if (sc === 2) {
+    const lb = el("button", "pill layout" + (state.stackedTwo ? " active" : ""), state.stackedTwo ? "⊟ Empilh." : "▥ Lado");
+    lb.type = "button";
+    lb.title = "Alternar entre lado a lado e duas contas empilhadas";
+    lb.addEventListener("click", () => send({ action: "stack" }));
+    btns.push(lb);
+  } else if (sc >= 3) {
+    const lb = el("button", "pill layout", state.layoutMode === "cols" ? "▥ Cols" : "⊞ 2×2");
+    lb.type = "button";
+    lb.title = state.layoutMode === "cols" ? "Mudar para Grade 2×2" : "Mudar para Colunas";
+    lb.addEventListener("click", () => send({ action: "layout" }));
+    btns.push(lb);
+  }
+  screenBar.replaceChildren(...btns);
+
+  // Barra 2: ULTRA, Menos animações, Eco e Zoom (DOM persistente p/ nunca fechar o select de Zoom)
+  const quickBar = document.getElementById("quick-bar");
+  if (!quickBar.dataset.ready) {
+    quickBar.dataset.ready = "1";
+    const bUltra = el("button", "pill", "⚡ ULTRA");
+    bUltra.id = "qb-ultra";
+    bUltra.type = "button";
+    bUltra.title = "Modo ULTRA Economia em todas as contas";
+    bUltra.addEventListener("click", () => send({ action: "ultra" }));
+
+    const bMotion = el("button", "pill", "🎬 -Anim");
+    bMotion.id = "qb-motion";
+    bMotion.type = "button";
+    bMotion.title = "Reduzir animações contínuas nas páginas do jogo";
+    bMotion.addEventListener("click", () => send({ action: "motion" }));
+
+    const bEcho = el("button", "pill", "🪞 Eco");
+    bEcho.id = "qb-echo";
+    bEcho.type = "button";
+    bEcho.title = "Repetir cliques reais nas outras contas (bloqueado em carteiras/Orbs/RMT)";
+    bEcho.addEventListener("click", () => send({ action: "echo" }));
+
+    const zSel = bindStableSelect(el("select", "pill-sel"));
+    zSel.id = "qb-zoom";
+    zSel.title = "Zoom das páginas do jogo";
+    zSel.addEventListener("change", () => send({ action: "zoom", zoom: Number(zSel.value) || 1.0 }));
+
+    quickBar.replaceChildren(bUltra, bMotion, bEcho, zSel);
+  }
+  document.getElementById("qb-ultra").className = "pill" + (state.ultra ? " on-green" : "");
+  document.getElementById("qb-motion").className = "pill" + (state.reduceMotion ? " on-green" : "");
+  document.getElementById("qb-echo").className = "pill" + (state.echo ? " active" : "");
+
+  const curZ = Number(state.zoom) || 1.0;
+  const matchedZ = ZOOM_LEVELS.find(z => Math.abs(z - curZ) < 0.005) ?? 1.0;
+  syncSelect(
+    document.getElementById("qb-zoom"),
+    ZOOM_LEVELS.map(z => [String(z), `${Math.round(z * 100)}%`]),
+    String(matchedZ),
+    true
+  );
+
+  // Barra 3: Se estiver no modo Foco (uma conta ampliada), abas rápidas para trocar de conta
+  const focusBar = document.getElementById("focus-bar");
+  if (state.layoutMode === "focus") {
+    focusBar.hidden = false;
+    const fBtns = state.accounts.map((a, i) => {
+      const b = el("button", "pill" + (i === state.focusedIndex ? " active" : ""), `0${i + 1} ${a.name.slice(0, 6)}`);
+      b.type = "button";
+      b.addEventListener("click", () => send({ action: "focus", id: String(i) }));
+      return b;
+    });
+    const back = el("button", "pill layout", "Voltar");
+    back.type = "button";
+    back.addEventListener("click", () => send({ action: "layout" }));
+    fBtns.push(back);
+    focusBar.replaceChildren(...fBtns);
+  } else {
+    focusBar.hidden = true;
+  }
+
+  // Botão de Update no topo da barra lateral
+  const up = state.update || {};
+  const upTop = document.getElementById("btn-update-top");
+  if (upTop) {
+    upTop.className = "mini-btn" + (up.available ? " ok" : "");
+    upTop.textContent = up.downloading ? "⏳ Baixando…"
+      : up.checking ? "🔄…"
+      : up.available ? `⬆️ ${up.latest || "Update"}`
+      : `🔄 v${up.currentVersion || "0.7.0"}`;
+    upTop.title = (up.status || "Verificar atualizações no GitHub") + " (clique para atualizar)";
+  }
+
+  // Ponto verde na aba Lives se houver bônus pronto para resgate
+  const tabLives = document.getElementById("tab-lives");
+  const redCount = Number(state.lives?.totalRedeemable) || 0;
+  tabLives.innerHTML = redCount > 0 ? `Lives<span class="tab-dot" title="${redCount} canais prontos para resgate"></span>` : "Lives";
+}
+
 function renderMarket(state) {
-  // 1. Shiny WishList (encomendas pagas em R$)
   const wBox = document.getElementById("wishlist-box");
   wBox.innerHTML = "";
   const wl = state.wishlist;
@@ -284,10 +505,7 @@ function renderMarket(state) {
       );
       const right = el("div", "mkt-right");
       const rec = Math.floor(((Number(p.valorCentavos) || 0) * pct) / 100) / 100;
-      right.append(
-        el("span", "mkt-price brl", brl.format(rec)),
-        el("span", "mkt-badge shiny", "Recompensa")
-      );
+      right.append(el("span", "mkt-price brl", brl.format(rec)), el("span", "mkt-badge shiny", "Recompensa"));
       row.append(left, right);
       list.append(row);
     });
@@ -298,7 +516,6 @@ function renderMarket(state) {
 
   const mt = pickMarketTelemetry(state.accounts);
 
-  // 2. Oportunidades / Abaixo da Média (Flip)
   const dBox = document.getElementById("deals-box");
   dBox.innerHTML = "";
   const deals = mt.dealItems || [];
@@ -312,19 +529,15 @@ function renderMarket(state) {
         el("span", "mkt-sub", `Média 7d: ${fmt(item.avgGold)} · ${item.unidades} un. (${item.vendidos7d} vend.)`)
       );
       const right = el("div", "mkt-right");
-      right.append(
-        el("span", "mkt-price", fmt(item.minGold) + " G"),
-        el("span", "mkt-badge", `-${item.discountPct}% abaixo`)
-      );
+      right.append(el("span", "mkt-price", fmt(item.minGold) + " G"), el("span", "mkt-badge", `-${item.discountPct}% abaixo`));
       row.append(left, right);
       list.append(row);
     });
     dBox.append(list);
   } else {
-    dBox.append(el("p", "tip-text", "Entre em uma conta e clique em '↻ Market' no topo para escanear itens abaixo da média de 7 dias."));
+    dBox.append(el("p", "tip-text", "Entre em uma conta e clique em '↻ Market' para escanear itens abaixo da média de 7 dias."));
   }
 
-  // 3. Mais Vendidos em Alta (7 dias)
   const hBox = document.getElementById("hot-box");
   hBox.innerHTML = "";
   const hot = mt.hotItems || [];
@@ -350,7 +563,6 @@ function renderMarket(state) {
     hBox.append(el("p", "tip-text", "Aguardando leitura do Market da conta conectada…"));
   }
 
-  // 4. Shinies Caros à venda no Market
   const sBox = document.getElementById("shinies-box");
   sBox.innerHTML = "";
   const shinies = mt.shinyMarket || [];
@@ -364,10 +576,7 @@ function renderMarket(state) {
         el("span", "mkt-sub", `Vendedor: ${s.dono}${s.nota ? ` · Nota ${s.nota.toFixed(2)}` : ""}`)
       );
       const right = el("div", "mkt-right");
-      right.append(
-        el("span", "mkt-price", `${fmt(s.preco)} ${s.moeda === "orb" ? "Orbs" : "G"}`),
-        el("span", "mkt-badge shiny", "À venda")
-      );
+      right.append(el("span", "mkt-price", `${fmt(s.preco)} ${s.moeda === "orb" ? "Orbs" : "G"}`), el("span", "mkt-badge shiny", "À venda"));
       row.append(left, right);
       list.append(row);
     });
@@ -376,7 +585,6 @@ function renderMarket(state) {
     sBox.append(el("p", "tip-text", "Nenhum Shiny listado ainda — clique em '↻ Market' com uma conta logada."));
   }
 
-  // 5. Últimas Vendas Globais
   const gBox = document.getElementById("sales-box");
   gBox.innerHTML = "";
   const sales = mt.recentSales || [];
@@ -385,10 +593,7 @@ function renderMarket(state) {
     sales.forEach(v => {
       const row = el("div", "mkt-row");
       const left = el("div");
-      left.append(
-        el("span", "mkt-title", (v.shiny ? "✨ " : "") + v.item),
-        el("span", "mkt-sub", `${v.vendedor} → ${v.comprador} (${v.quando})`)
-      );
+      left.append(el("span", "mkt-title", (v.shiny ? "✨ " : "") + v.item), el("span", "mkt-sub", `${v.vendedor} → ${v.comprador} (${v.quando})`));
       const right = el("div", "mkt-right");
       right.append(el("span", "mkt-price", `${fmt(v.valor)} ${v.moeda === "orb" ? "Orbs" : "G"}`));
       row.append(left, right);
@@ -400,220 +605,475 @@ function renderMarket(state) {
   }
 }
 
-function renderBag(state) {
+function renderAccountSelector(containerId, state, onSwitch) {
   if (selectedSide >= state.accounts.length) selectedSide = 0;
-  const accSel = document.getElementById("bag-accounts");
-  accSel.innerHTML = "";
+  const host = document.getElementById(containerId);
+  host.innerHTML = "";
   state.accounts.forEach((a, i) => {
     const b = el("button", "pill" + (i === selectedSide ? " active" : ""), `0${i + 1} ${a.name.slice(0, 8)}`);
     b.type = "button";
     b.addEventListener("click", () => {
       selectedSide = i;
-      autoDirty = false;
-      renderBag(state);
+      onSwitch();
     });
-    accSel.append(b);
+    host.append(b);
   });
+}
 
+function renderBag(state, forceSync = false) {
+  renderAccountSelector("bag-accounts", state, () => { autoDirty = false; autoLockUntil = 0; renderBag(state, true); });
   const acc = state.accounts[selectedSide];
   if (!acc) return;
   const t = acc.telemetry || {};
   const opt = acc.options || {};
 
-  // Estoque atual + Botões de compra rápida (+100)
   const sBox = document.getElementById("bag-stock");
   sBox.innerHTML = "";
   const head = el("div", "tele-foot");
   head.append(
     el("span", "", `Ouro: ${nf.format(t.gold || 0)} G`),
-    el("span", "", t.lastAutoBuy ? `Últ. auto: ${t.lastAutoBuy}` : `AutoPoção: ${t.autoPotion ? "ON" : "OFF"}`)
+    el("span", "", t.restockPaused ? "⏸ Em pausa (2m)" : (t.lastAutoBuy ? `Últ: ${t.lastAutoBuy}` : `HP Máx: ${t.pokemonMaxHp || "—"}`))
   );
   sBox.append(head);
 
   const allStock = [
-    ...(t.balls || []).map(b => ({ ...b, kind: "ball", min: opt.MinBalls || 100 })),
-    ...(t.potions || []).map(p => ({ ...p, kind: "item", min: opt.MinPotions || 50 })),
-    ...(t.revives || []).map(r => ({ ...r, kind: "item", min: opt.MinRevives || 20 }))
+    ...(t.balls || []).map(b => ({ ...b, kind: "ball", min: opt.MinBalls ?? 1000 })),
+    ...(t.potions || []).map(p => ({ ...p, kind: "item", min: opt.MinPotions ?? 500 })),
+    ...(t.revives || []).map(r => ({ ...r, kind: "item", min: opt.MinRevives ?? 100 }))
   ];
 
   if (allStock.length) {
     const grid = el("div", "stock-chips");
     allStock.forEach(it => {
-      const isSelectedAuto = (it.kind === "ball" && it.id === opt.BallId) ||
-                             (it.kind === "item" && (it.id === opt.PotionId || it.id === opt.ReviveId));
+      const isChosenPot = it.kind === "item" && t.chosenPotionId === it.id;
+      const isSelectedAuto = (it.kind === "ball" && it.id === opt.BallId) || isChosenPot || (it.kind === "item" && it.id === opt.ReviveId);
       const low = isSelectedAuto && it.qty < it.min;
-      const chip = el("div", "stock-chip" + (low ? " low" : ""));
+      const chip = el("div", "stock-chip" + (low ? " low" : (isChosenPot ? " best" : "")));
       const info = el("div", "sc-info");
       info.append(
-        el("span", "sc-name", it.name),
+        el("span", "sc-name", (isChosenPot ? "★ " : "") + it.name),
         el("span", "sc-qty", nf.format(it.qty))
       );
-      const buyBtn = el("button", "buy-btn", "+100");
-      buyBtn.type = "button";
-      buyBtn.title = `Comprar 100× ${it.name} (${nf.format((it.price || 0) * 100)} ouro)`;
-      buyBtn.addEventListener("click", () => {
-        send({ action: "buy", side: selectedSide, kind: it.kind, itemId: it.id, qty: 100 });
-      });
-      chip.append(info, buyBtn);
+      if (it.costPerHp) info.append(el("span", "sc-meta", `${it.costPerHp} G/HP`));
+
+      const acts = el("div", "buy-actions");
+      for (const q of [100, 1000]) {
+        const buyBtn = el("button", "buy-btn", q === 1000 ? "+1k" : "+100");
+        buyBtn.type = "button";
+        buyBtn.title = `Comprar ${q}× ${it.name} (${nf.format((it.price || 0) * q)} G)`;
+        buyBtn.addEventListener("click", () => send({ action: "buy", side: selectedSide, kind: it.kind, itemId: it.id, qty: q }));
+        acts.append(buyBtn);
+      }
+      chip.append(info, acts);
       grid.append(chip);
     });
     sBox.append(grid);
   } else {
-    sBox.append(el("p", "tip-text", "Conecte a conta no jogo para ver suas Pokébolas, Poções e Revives e habilitar a compra rápida."));
+    sBox.append(el("p", "tip-text", "Conecte a conta no jogo para ver estoque, custo/HP e compra rápida."));
   }
 
-  // Formulário de Auto-Compra (só recria se o usuário não estiver editando no momento)
-  if (!autoDirty) {
-    const aBox = document.getElementById("bag-auto");
-    aBox.innerHTML = "";
+  // Log de recompra
+  const logHost = document.getElementById("bag-log");
+  const rLog = t.restockLog || [];
+  logHost.replaceChildren(...(rLog.length ? [...rLog].reverse().map(l => el("div", "", l)) : [el("div", "", "Nenhuma compra automática registrada nesta sessão ainda.")]));
 
-    const ballsList = (t.balls && t.balls.length) ? t.balls : [
-      { id: 1, name: "Poké Ball (50G)" },
-      { id: 2, name: "Great Ball (150G)" },
-      { id: 3, name: "Ultra Ball (400G)" },
-      { id: 4, name: "Premier Ball (1000G)" }
-    ];
-    const potsList = [
-      { id: 200, name: "Small Potion (50G)" },
-      { id: 201, name: "Great Potion (150G)" },
-      { id: 202, name: "Ultra Potion (400G)" },
-      { id: 203, name: "Hyper Potion (800G)" },
-      { id: 204, name: "Ultimate Potion (1500G)" }
-    ];
-    const revsList = [
-      { id: 205, name: "Revive (600G)" },
-      { id: 206, name: "Max Revive (2500G)" }
-    ];
-
-    const makeRule = (prefix, title, checked, items, selId, minVal, qtyVal) => {
+  const aBox = document.getElementById("bag-auto");
+  if (!aBox.dataset.ready) {
+    aBox.dataset.ready = "1";
+    const makeRuleSkeleton = (prefix, title) => {
       const wrap = el("div", "auto-rule");
       const h = el("div", "auto-head");
       const lbl = el("label");
       const chk = el("input");
-      chk.type = "checkbox";
-      chk.id = `${prefix}-chk`;
-      chk.checked = !!checked;
-      chk.addEventListener("change", () => { autoDirty = true; pushAutoBuy(); });
+      chk.type = "checkbox"; chk.id = `${prefix}-chk`;
+      chk.addEventListener("change", () => pushAutoBuy());
       lbl.append(chk, el("span", "", title));
       h.append(lbl);
       wrap.append(h);
 
       const g = el("div", "auto-grid");
-      const f1 = el("div", "field");
-      f1.append(el("label", "", "Item"));
-      const sel = el("select");
-      sel.id = `${prefix}-id`;
-      items.forEach(item => {
-        const o = el("option", "", item.name);
-        o.value = String(item.id);
-        if (Number(item.id) === Number(selId)) o.selected = true;
-        sel.append(o);
-      });
-      sel.addEventListener("change", () => { autoDirty = true; pushAutoBuy(); });
+      const f1 = el("div", "field"); f1.append(el("label", "", "Qual comprar"));
+      const sel = bindStableSelect(el("select")); sel.id = `${prefix}-id`;
+      sel.addEventListener("change", () => pushAutoBuy());
       f1.append(sel);
 
-      const f2 = el("div", "field");
-      f2.append(el("label", "", "Se menor que"));
-      const inpMin = el("input");
-      inpMin.type = "number";
-      inpMin.id = `${prefix}-min`;
-      inpMin.value = String(minVal);
+      const f2 = el("div", "field"); f2.append(el("label", "", "Abaixo de"));
+      const inpMin = el("input"); inpMin.type = "number"; inpMin.id = `${prefix}-min`;
       inpMin.addEventListener("input", () => { autoDirty = true; });
-      inpMin.addEventListener("change", pushAutoBuy);
+      inpMin.addEventListener("change", () => pushAutoBuy());
       f2.append(inpMin);
 
-      const f3 = el("div", "field");
-      f3.append(el("label", "", "Comprar +Qtd"));
-      const inpQty = el("input");
-      inpQty.type = "number";
-      inpQty.id = `${prefix}-qty`;
-      inpQty.value = String(qtyVal);
-      inpQty.addEventListener("input", () => { autoDirty = true; });
-      inpQty.addEventListener("change", pushAutoBuy);
-      f3.append(inpQty);
+      const f3 = el("div", "field"); f3.append(el("label", "", "Manter até"));
+      const inpKeep = el("input"); inpKeep.type = "number"; inpKeep.id = `${prefix}-keep`;
+      inpKeep.addEventListener("input", () => { autoDirty = true; });
+      inpKeep.addEventListener("change", () => pushAutoBuy());
+      f3.append(inpKeep);
 
       g.append(f1, f2, f3);
       wrap.append(g);
       return wrap;
     };
 
-    aBox.append(
-      makeRule("ab-ball", "Auto-comprar Pokébolas", opt.AutoBuyBalls, ballsList, opt.BallId || 3, opt.MinBalls ?? 100, opt.BuyBallsQty ?? 200),
-      makeRule("ab-pot", "Auto-comprar Poções", opt.AutoBuyPotions, potsList, opt.PotionId || 202, opt.MinPotions ?? 50, opt.BuyPotionsQty ?? 100),
-      makeRule("ab-rev", "Auto-comprar Revives", opt.AutoBuyRevives, revsList, opt.ReviveId || 205, opt.MinRevives ?? 20, opt.BuyRevivesQty ?? 50)
-    );
+    const floorWrap = el("div", "auto-rule");
+    const fg = el("div", "auto-grid-2");
+    const ff1 = el("div", "field");
+    ff1.append(el("label", "", "Piso de Ouro (nunca gastar abaixo)"));
+    const inpFloor = el("input");
+    inpFloor.type = "number"; inpFloor.id = "ab-floor";
+    inpFloor.addEventListener("input", () => { autoDirty = true; });
+    inpFloor.addEventListener("change", () => pushAutoBuy());
+    ff1.append(inpFloor);
+
+    const ff2 = el("div", "field");
+    ff2.append(el("label", "", "Fila 'Usar Poções'"));
+    const qLbl = el("label");
+    qLbl.style.display = "flex"; qLbl.style.alignItems = "center"; qLbl.style.gap = "5px"; qLbl.style.marginTop = "4px";
+    const chkFirst = el("input");
+    chkFirst.type = "checkbox"; chkFirst.id = "ab-potfirst";
+    chkFirst.addEventListener("change", () => pushAutoBuy());
+    qLbl.append(chkFirst, el("span", "", "Pôr em 1º na fila"));
+    ff2.append(qLbl);
+    fg.append(ff1, ff2);
+    floorWrap.append(fg);
 
     const bar = el("div", "save-bar");
-    bar.append(el("span", "tip-text", "Compra sozinho no Shop do jogo quando o estoque cair."));
-    const sBtn = el("button", "save-btn", "Salvar");
+    bar.append(el("span", "tip-text", "Histerese ativa + pausa automática se recusar 3×."));
+    const sBtn = el("button", "save-btn", "Aplicar");
     sBtn.type = "button";
-    sBtn.addEventListener("click", () => {
-      pushAutoBuy();
-      autoDirty = false;
-    });
+    sBtn.addEventListener("click", () => pushAutoBuy());
     bar.append(sBtn);
-    aBox.append(bar);
+
+    aBox.replaceChildren(
+      floorWrap,
+      makeRuleSkeleton("ab-pot", "Poções"),
+      makeRuleSkeleton("ab-rev", "Revives"),
+      makeRuleSkeleton("ab-ball", "Pokébolas"),
+      bar
+    );
+    forceSync = true;
   }
+
+  const ballsList = (t.balls && t.balls.length) ? t.balls : [
+    { id: 1, name: "Poké Ball" }, { id: 2, name: "Great Ball" },
+    { id: 3, name: "Ultra Ball" }, { id: 4, name: "Premier Ball" }
+  ];
+  const potsList = [
+    { id: 0, name: "✨ Melhor Custo/HP (Auto)" },
+    ...((t.potions && t.potions.length) ? t.potions : [
+      { id: 200, name: "Small Potion" }, { id: 201, name: "Great Potion" },
+      { id: 202, name: "Ultra Potion" }, { id: 203, name: "Hyper Potion" },
+      { id: 204, name: "Ultimate Potion" }
+    ]),
+    ...((t.potions || []).some(p => p.id === 70070) ? [] : [{ id: 70070, name: "Golden Potion (%)" }])
+  ];
+  const revsList = (t.revives && t.revives.length) ? t.revives : [
+    { id: 205, name: "Revive" }, { id: 206, name: "Max Revive" }
+  ];
+
+  const allowAutoSync = forceSync || (!autoDirty && Date.now() >= autoLockUntil);
+  const syncInput = (id, val) => {
+    const inp = document.getElementById(id);
+    if (!inp) return;
+    if (!forceSync && (!allowAutoSync || document.activeElement === inp)) return;
+    const s = String(val);
+    if (inp.value !== s) inp.value = s;
+  };
+  const syncCheck = (id, checked) => {
+    const chk = document.getElementById(id);
+    if (!chk) return;
+    if (!forceSync && (!allowAutoSync || document.activeElement === chk)) return;
+    chk.checked = !!checked;
+  };
+
+  syncInput("ab-floor", opt.GoldFloor ?? 100000);
+  syncCheck("ab-potfirst", opt.PotionFirst !== false);
+
+  syncCheck("ab-pot-chk", opt.AutoBuyPotions);
+  syncSelect(document.getElementById("ab-pot-id"), potsList.map(i => [String(i.id), i.name]), String(opt.PotionId ?? 0), allowAutoSync, forceSync);
+  syncInput("ab-pot-min", opt.MinPotions ?? 500);
+  syncInput("ab-pot-keep", opt.KeepPotions ?? 2000);
+
+  syncCheck("ab-rev-chk", opt.AutoBuyRevives);
+  syncSelect(document.getElementById("ab-rev-id"), revsList.map(i => [String(i.id), i.name]), String(opt.ReviveId || 205), allowAutoSync, forceSync);
+  syncInput("ab-rev-min", opt.MinRevives ?? 100);
+  syncInput("ab-rev-keep", opt.KeepRevives ?? 500);
+
+  syncCheck("ab-ball-chk", opt.AutoBuyBalls);
+  syncSelect(document.getElementById("ab-ball-id"), ballsList.map(i => [String(i.id), i.name]), String(opt.BallId || 3), allowAutoSync, forceSync);
+  syncInput("ab-ball-min", opt.MinBalls ?? 1000);
+  syncInput("ab-ball-keep", opt.KeepBalls ?? 5000);
 }
 
 function pushAutoBuy() {
-  const val = id => Number(document.getElementById(id)?.value) || 0;
+  const numVal = (id, fb = 0) => {
+    const raw = document.getElementById(id)?.value;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : fb;
+  };
   const chk = id => !!document.getElementById(id)?.checked;
+  autoDirty = false;
+  autoLockUntil = Date.now() + 2200;
   send({
     action: "autobuy",
     side: selectedSide,
+    goldFloor: numVal("ab-floor", 0),
+    potionFirst: chk("ab-potfirst"),
     autoBalls: chk("ab-ball-chk"),
-    ballId: val("ab-ball-id"),
-    minBalls: val("ab-ball-min"),
-    buyBallsQty: val("ab-ball-qty"),
+    ballId: numVal("ab-ball-id", 3),
+    minBalls: numVal("ab-ball-min", 1000),
+    keepBalls: numVal("ab-ball-keep", 5000),
     autoPotions: chk("ab-pot-chk"),
-    potionId: val("ab-pot-id"),
-    minPotions: val("ab-pot-min"),
-    buyPotionsQty: val("ab-pot-qty"),
+    potionId: numVal("ab-pot-id", 0),
+    minPotions: numVal("ab-pot-min", 500),
+    keepPotions: numVal("ab-pot-keep", 2000),
     autoRevives: chk("ab-rev-chk"),
-    reviveId: val("ab-rev-id"),
-    minRevives: val("ab-rev-min"),
-    buyRevivesQty: val("ab-rev-qty")
+    reviveId: numVal("ab-rev-id", 205),
+    minRevives: numVal("ab-rev-min", 100),
+    keepRevives: numVal("ab-rev-keep", 500)
   });
 }
 
+function renderLives(state, forceSync = false) {
+  renderAccountSelector("lives-accounts", state, () => { livesDirty = false; livesLockUntil = 0; renderLives(state, true); });
+  const lv = state.lives || {};
+  const accList = lv.accounts || [];
+  const cur = accList[selectedSide] || { side: selectedSide, enabled: false, twitchChoices: ["auto", "auto"], kickChoices: ["auto", "auto"], channels: [] };
+
+  const cBox = document.getElementById("lives-controls");
+  if (!cBox.dataset.ready) {
+    cBox.dataset.ready = "1";
+
+    // Linha 1: Ligar lives nesta conta + Baú Twitch
+    const topRow = el("div", "auto-head");
+    const lblOn = el("label");
+    const chkOn = el("input");
+    chkOn.type = "checkbox"; chkOn.id = "lv-on-chk";
+    chkOn.addEventListener("change", () => {
+      livesLockUntil = Date.now() + 2200;
+      send({ action: "livesToggleAccount", side: selectedSide, enabled: chkOn.checked });
+    });
+    const txtOn = el("span", "", "Lives ativas (0 tocando)");
+    txtOn.id = "lv-on-txt";
+    lblOn.append(chkOn, txtOn);
+
+    const lblChest = el("label");
+    const chkChest = el("input");
+    chkChest.type = "checkbox"; chkChest.id = "lv-chest";
+    chkChest.addEventListener("change", pushLivesConfig);
+    lblChest.append(chkChest, el("span", "", "Baú +50"));
+    topRow.append(lblOn, lblChest);
+
+    // Linha 2: Botões de abrir janela de players e fazer login Twitch / Kick
+    const loginBar = el("div", "ctrl-row");
+    const bOpen = el("button", "mini-btn", "📺 Ver Players");
+    bOpen.type = "button";
+    bOpen.addEventListener("click", () => send({ action: "livesOpenWindow", side: selectedSide, id: "players" }));
+
+    const bTw = el("button", "mini-btn warn", "🟣 Entrar Twitch");
+    bTw.id = "lv-btn-tw";
+    bTw.type = "button";
+    bTw.addEventListener("click", () => send({ action: "livesOpenWindow", side: selectedSide, id: "twitch-login" }));
+
+    const bKk = el("button", "mini-btn warn", "🟢 Entrar Kick");
+    bKk.id = "lv-btn-kk";
+    bKk.type = "button";
+    bKk.addEventListener("click", () => send({ action: "livesOpenWindow", side: selectedSide, id: "kick-login" }));
+
+    loginBar.append(bOpen, bTw, bKk);
+
+    // Linha 3: Vagas + Auto-Resgate Twitch & Kick (DOM persistente p/ nunca fechar o dropdown)
+    const makeSiteRuleSkeleton = (siteKey, siteName) => {
+      const wrap = el("div", "auto-rule");
+      wrap.append(el("div", "auto-head", `${siteName} (2 vagas mudas s/ anúncios)`));
+      const g = el("div", "auto-grid");
+      for (let s = 0; s < 2; s++) {
+        const f = el("div", "field");
+        f.append(el("label", "", `Vaga ${s + 1}`));
+        const sel = bindStableSelect(el("select"));
+        sel.id = `lv-${siteKey}-s${s}`;
+        sel.addEventListener("change", () => pushLivesConfig());
+        f.append(sel);
+        g.append(f);
+      }
+      const fAuto = el("div", "field");
+      fAuto.append(el("label", "", "Auto-Resgate"));
+      const selR = bindStableSelect(el("select"));
+      selR.id = `lv-${siteKey}-auto`;
+      selR.addEventListener("change", () => pushLivesConfig());
+      fAuto.append(selR);
+      g.append(fAuto);
+      wrap.append(g);
+      return wrap;
+    };
+
+    cBox.replaceChildren(
+      topRow,
+      loginBar,
+      makeSiteRuleSkeleton("tw", "Twitch"),
+      makeSiteRuleSkeleton("kk", "Kick")
+    );
+    forceSync = true;
+  }
+
+  const allowLiveSync = forceSync || (!livesDirty && Date.now() >= livesLockUntil);
+
+  const txtOnEl = document.getElementById("lv-on-txt");
+  const nextTxtOn = `Lives ativas (${cur.playing || 0} tocando)`;
+  if (txtOnEl && txtOnEl.textContent !== nextTxtOn) txtOnEl.textContent = nextTxtOn;
+
+  const chkOnEl = document.getElementById("lv-on-chk");
+  if (chkOnEl && (forceSync || (allowLiveSync && document.activeElement !== chkOnEl))) {
+    chkOnEl.checked = !!cur.enabled;
+  }
+  const chkChestEl = document.getElementById("lv-chest");
+  if (chkChestEl && (forceSync || (allowLiveSync && document.activeElement !== chkChestEl))) {
+    chkChestEl.checked = lv.claimChest !== false;
+  }
+
+  const bTwEl = document.getElementById("lv-btn-tw");
+  if (bTwEl) {
+    bTwEl.className = "mini-btn " + (cur.twitchLogged ? "ok" : "warn");
+    const twTxt = cur.twitchLogged ? "🟣 Twitch OK" : "🟣 Entrar Twitch";
+    if (bTwEl.textContent !== twTxt) bTwEl.textContent = twTxt;
+  }
+  const bKkEl = document.getElementById("lv-btn-kk");
+  if (bKkEl) {
+    bKkEl.className = "mini-btn " + (cur.kickLogged ? "ok" : "warn");
+    const kkTxt = cur.kickLogged ? "🟢 Kick OK" : "🟢 Entrar Kick";
+    if (bKkEl.textContent !== kkTxt) bKkEl.textContent = kkTxt;
+  }
+
+  const twSorted = [...new Set(lv.twitchChannels || [])].sort((a, b) => a.localeCompare(b));
+  const kkSorted = [...new Set(lv.kickChannels || [])].sort((a, b) => a.localeCompare(b));
+  const twSlotEntries = [["auto", "Automática"], ["off", "Desligada"], ...twSorted.map(c => [c, c])];
+  const kkSlotEntries = [["auto", "Automática"], ["off", "Desligada"], ...kkSorted.map(c => [c, c])];
+  const autoEntries = [["", "Manual"], ["xp", "+15% XP"], ["capture", "+15% Captura"], ["lure", "+15% Shiny"]];
+
+  for (let s = 0; s < 2; s++) {
+    const twChoice = (cur.twitchChoices && cur.twitchChoices[s]) || "auto";
+    const kkChoice = (cur.kickChoices && cur.kickChoices[s]) || "auto";
+    const twList = twSorted.includes(twChoice) || twChoice === "auto" || twChoice === "off"
+      ? twSlotEntries : [...twSlotEntries, [twChoice, twChoice]];
+    const kkList = kkSorted.includes(kkChoice) || kkChoice === "auto" || kkChoice === "off"
+      ? kkSlotEntries : [...kkSlotEntries, [kkChoice, kkChoice]];
+    syncSelect(document.getElementById(`lv-tw-s${s}`), twList, twChoice, allowLiveSync, forceSync);
+    syncSelect(document.getElementById(`lv-kk-s${s}`), kkList, kkChoice, allowLiveSync, forceSync);
+  }
+  syncSelect(document.getElementById("lv-tw-auto"), autoEntries, cur.autoRedeemTwitch || "", allowLiveSync, forceSync);
+  syncSelect(document.getElementById("lv-kk-auto"), autoEntries, cur.autoRedeemKick || "", allowLiveSync, forceSync);
+
+  // Lista de canais com saldo e pacotes de resgate em 1 clique
+  const chBox = document.getElementById("lives-channels");
+  chBox.innerHTML = "";
+  const channels = cur.channels || [];
+  if (channels.length) {
+    const list = el("div", "mkt-list");
+    channels.forEach(ch => {
+      const card = el("div", "live-chan");
+      const top = el("div", "live-chan-top");
+      top.append(
+        el("span", "mkt-title", `${ch.site === "twitch" ? "🟣" : "🟢"} ${ch.channel} · ${ch.slotStatus || ""}`),
+        el("span", "mkt-price", ch.points != null ? `${nf.format(ch.points)} pts` : "—")
+      );
+      card.append(top);
+
+      if (ch.rewards && ch.rewards.length) {
+        const pkgRow = el("div", "pkg-row");
+        const kindShort = { xp: "XP", capture: "Cap", lure: "Shiny" };
+        ch.rewards.forEach(rw => {
+          const hrs = /\((\d+)\s*h\)/i.exec(rw.title)?.[1] || "1";
+          const btn = el("button", "pkg-btn" + (rw.affordable ? " ready" : ""), `${kindShort[rw.kind] || rw.kind} ${hrs}h (${fmt(rw.cost)})`);
+          btn.type = "button";
+          btn.disabled = !rw.affordable || !!rw.blocked;
+          btn.title = rw.blocked ? `Indisponível: ${rw.blocked}` : `${rw.title} — Custo: ${nf.format(rw.cost)} pts`;
+          btn.addEventListener("click", () => {
+            send({
+              action: "livesRedeem",
+              side: selectedSide,
+              site: ch.site,
+              channel: ch.channel,
+              channelId: ch.channelId || "",
+              rewardId: rw.id,
+              cost: rw.cost,
+              title: rw.title,
+              prompt: rw.prompt || ""
+            });
+          });
+          pkgRow.append(btn);
+        });
+        card.append(pkgRow);
+      } else if (ch.error) {
+        card.append(el("span", "mkt-sub", ch.error));
+      } else {
+        card.append(el("span", "mkt-sub", "Sem pacotes do PokéIdle ativos neste canal."));
+      }
+      list.append(card);
+    });
+    chBox.append(list);
+  } else {
+    chBox.append(el("p", "tip-text", cur.enabled
+      ? "Faça login na Twitch/Kick nos botões acima e clique em '↻ Pontos' (lembre-se também de vincular Twitch/Kick dentro do PokéIdle)."
+      : "Marque 'Lives ativas' acima para abrir os players ocultos e acumular pontos automaticamente."));
+  }
+
+  const logBox = document.getElementById("lives-log");
+  const lLog = lv.log || [];
+  logBox.replaceChildren(...(lLog.length ? lLog.map(l => el("div", "", l)) : [el("div", "", "Nenhum baú ou resgate registrado ainda.")]));
+}
+
+function pushLivesConfig() {
+  const val = id => document.getElementById(id)?.value ?? "";
+  send({
+    action: "livesSaveConfig",
+    side: selectedSide,
+    claimChest: !!document.getElementById("lv-chest")?.checked,
+    twitchChoices: [val("lv-tw-s0") || "auto", val("lv-tw-s1") || "auto"],
+    kickChoices: [val("lv-kk-s0") || "auto", val("lv-kk-s1") || "auto"],
+    autoRedeemTwitch: val("lv-tw-auto"),
+    autoRedeemKick: val("lv-kk-auto")
+  });
+  livesDirty = false;
+  livesLockUntil = Date.now() + 2200;
+}
+
 function renderCombat(state) {
-  let totalXpH = 0, totalGoldH = 0, totalShinyH = 0, totalGold = 0;
+  let totalGoldH = 0, totalShinyH = 0, totalGold = 0;
   const cSessions = document.getElementById("combat-sessions");
   cSessions.innerHTML = "";
 
   state.accounts.forEach((a, i) => {
     const t = a.telemetry || {};
-    totalXpH += Number(t.xpPokemonH) || 0;
     totalGoldH += Number(t.ouroH) || 0;
     totalShinyH += Number(t.shinyH) || 0;
     totalGold += Number(t.gold) || 0;
 
-    const card = el("div", "session");
+    const card = el("div", "session" + (a.off ? " off-card" : ""));
     card.dataset.side = String(i);
     const top = el("div", "session-top");
     const copy = el("div");
-    const pokeInfo = t.pokemon ? `${t.pokemon}${t.pokemonLevel ? " Nv." + t.pokemonLevel : ""}` : "Sem Pokémon lido";
+    const pokeInfo = a.off ? "Conta desligada (0 RAM)" : (t.pokemon ? `${t.pokemon}${t.pokemonLevel ? " Nv." + t.pokemonLevel : ""}` : "Sem Pokémon lido");
     copy.append(
       el("span", "name", `${a.name}${t.trainer ? ` (${t.trainer})` : ""}`),
-      el("span", "sub", t.hunt ? `${pokeInfo} · ${t.hunt}` : pokeInfo)
+      el("span", "sub", (!a.off && t.hunt) ? `${pokeInfo} · ${t.hunt}` : pokeInfo)
     );
     top.append(el("span", "number", String(i + 1).padStart(2, "0")), copy, el("span", "gold-tag", `${fmt(t.gold)} G`));
     card.append(top);
 
-    const grid = el("div", "tele-grid");
-    const m1 = el("div", "metric"); m1.append(el("span", "m-lbl", "XP/h"), el("span", "m-val hi", fmt(t.xpPokemonH)));
-    const m2 = el("div", "metric"); m2.append(el("span", "m-lbl", "Ouro/h"), el("span", "m-val", fmt(t.ouroH)));
-    const m3 = el("div", "metric"); m3.append(el("span", "m-lbl", "Shiny ETA"), el("span", "m-val", fmtEta(t.shinyH)));
-    grid.append(m1, m2, m3);
-    card.append(grid);
+    if (!a.off) {
+      const grid = el("div", "tele-grid");
+      const m1 = el("div", "metric"); m1.append(el("span", "m-lbl", "XP/h"), el("span", "m-val hi", fmt(t.xpPokemonH)));
+      const m2 = el("div", "metric"); m2.append(el("span", "m-lbl", "Ouro/h"), el("span", "m-val", fmt(t.ouroH)));
+      const m3 = el("div", "metric"); m3.append(el("span", "m-lbl", "Shiny ETA"), el("span", "m-val", fmtEta(t.shinyH)));
+      grid.append(m1, m2, m3);
+      card.append(grid);
 
-    const foot = el("div", "tele-foot");
-    foot.append(
-      el("span", "", `Abates: ${nf.format(t.kills || 0)} (${t.escapes || 0} fugas)`),
-      el("span", "", t.bola ? `${t.bola}${t.semParar ? " · Nonstop" : ""}` : `${fmt(t.kph)}/h`)
-    );
-    card.append(foot);
+      const foot = el("div", "tele-foot");
+      foot.append(
+        el("span", "", `Abates: ${nf.format(t.kills || 0)} (${t.escapes || 0} fugas)`),
+        el("span", "", t.bola ? `${t.bola}${t.semParar ? " · Nonstop" : ""}` : `${fmt(t.kph)}/h`)
+      );
+      card.append(foot);
+    }
     cSessions.append(card);
   });
 
@@ -633,19 +1093,56 @@ function renderConfig(state) {
   const note = document.getElementById("note");
 
   sessions.replaceChildren(...state.accounts.map((a, i) => {
-    const b = el("button", "session");
-    b.type = "button";
-    b.dataset.side = String(i);
-    b.addEventListener("click", () => send({ action: "session", id: String(i), y: 0 }));
+    const card = el("div", "session" + (a.off ? " off-card" : ""));
+    card.dataset.side = String(i);
     const top = el("div", "session-top");
     const copy = el("div");
-    copy.append(
-      el("span", "name", a.name),
-      el("span", "sub", a.reload ? "Recarga automática ativada" : "Recarga manual")
-    );
-    top.append(el("span", "number", String(i + 1).padStart(2, "0")), copy, el("span", "mini-btn", "Editar"));
-    b.append(top);
-    return b;
+    const statusParts = [a.off ? "Desligada" : (a.reload ? "Recarga auto" : "Recarga manual")];
+    if (a.muted) statusParts.push("Muda");
+    if (a.focused) statusParts.push("Ampliada");
+    copy.append(el("span", "name", a.name), el("span", "sub", statusParts.join(" · ")));
+
+    const editBtn = el("button", "mini-btn", "✎ Nome");
+    editBtn.type = "button";
+    top.append(el("span", "number", String(i + 1).padStart(2, "0")), copy, editBtn);
+    card.append(top);
+    card.addEventListener("click", ev => {
+      if (ev.target instanceof Element && ev.target.closest(".ctrl-row button")) return;
+      send({ action: "session", id: String(i) });
+    });
+
+    const ctrls = el("div", "ctrl-row");
+
+    const bFocus = el("button", "mini-btn" + (a.focused ? " ok" : ""), a.focused ? "⛶ Voltar" : "⛶ Ampliar");
+    bFocus.type = "button";
+    bFocus.addEventListener("click", () => send({ action: "focus", id: String(i) }));
+
+    const bMute = el("button", "mini-btn" + (a.muted ? " warn" : ""), a.muted ? "🔇 Muda" : "🔊 Som");
+    bMute.type = "button";
+    bMute.addEventListener("click", () => send({ action: "mute", side: i }));
+
+    const bPower = el("button", "mini-btn" + (a.off ? " danger" : ""), a.off ? "⏻ Ligar" : "⏻ Desligar");
+    bPower.type = "button";
+    bPower.addEventListener("click", () => send({ action: "power", side: i }));
+
+    ctrls.append(bFocus, bMute, bPower);
+
+    if (i > 0) {
+      const bUp = el("button", "mini-btn", "← Subir");
+      bUp.type = "button";
+      bUp.title = `Trocar de lugar com ${state.accounts[i - 1].name}`;
+      bUp.addEventListener("click", () => send({ action: "swap", side: i, targetSide: i - 1 }));
+      ctrls.append(bUp);
+    }
+    if (i + 1 < state.accounts.length) {
+      const bDn = el("button", "mini-btn", "→ Descer");
+      bDn.type = "button";
+      bDn.title = `Trocar de lugar com ${state.accounts[i + 1].name}`;
+      bDn.addEventListener("click", () => send({ action: "swap", side: i, targetSide: i + 1 }));
+      ctrls.append(bDn);
+    }
+    card.append(ctrls);
+    return card;
   }));
 
   extensions.replaceChildren(...state.addons.map(a => {
@@ -664,44 +1161,78 @@ function renderConfig(state) {
     const add = el("button", "import", "Adicionar extensão");
     add.type = "button";
     add.disabled = !state.canAdd;
-    add.addEventListener("click", () => send({ action: "import", id: "", y: 0 }));
+    add.addEventListener("click", () => send({ action: "import" }));
     extensions.append(add);
   }
   if (state.errors) {
     const b = el("button", "retry", "Ver falha de extensão…");
     b.type = "button";
-    b.addEventListener("click", () => send({ action: "retry", id: "", y: 0 }));
+    b.addEventListener("click", () => send({ action: "retry" }));
     extensions.append(b);
   }
   note.hidden = !state.note;
   note.textContent = state.note;
+
+  const upBox = document.getElementById("update-box");
+  if (upBox) {
+    const up = state.update || {};
+    const row = el("div", "mkt-row");
+    const left = el("div");
+    left.append(
+      el("span", "mkt-title", up.available ? `⬆️ Nova versão: ${up.latest}` : `IdlePanel v${up.currentVersion || "0.7.0"}`),
+      el("span", "mkt-sub", up.status || "Sincronizado com github.com/Jadley/Idle-panel")
+    );
+    const right = el("div", "ctrl-row");
+    if (up.available) {
+      const bNow = el("button", "save-btn", "⬆️ Atualizar Agora");
+      bNow.type = "button";
+      bNow.disabled = !!up.downloading;
+      bNow.addEventListener("click", () => send({ action: "updateNow" }));
+      right.append(bNow);
+    } else {
+      const bChk = el("button", "mini-btn", up.checking ? "Verificando…" : "🔄 Buscar Update");
+      bChk.type = "button";
+      bChk.disabled = !!up.checking || !!up.downloading;
+      bChk.addEventListener("click", () => send({ action: "updateCheck" }));
+      right.append(bChk);
+    }
+    row.append(left, right);
+    upBox.replaceChildren(row);
+  }
 }
+
+function anySelectOpen() {
+  for (const s of document.querySelectorAll("select")) {
+    if ((s.__ipOpenUntil || 0) > Date.now()) return true;
+  }
+  return false;
+}
+
+let deferredRender = false;
+function flushDeferredRender() {
+  if (!deferredRender || anySelectOpen()) return;
+  deferredRender = false;
+  if (lastState) render(lastState);
+}
+document.addEventListener("change", () => setTimeout(flushDeferredRender, 0), true);
+document.addEventListener("focusout", () => setTimeout(flushDeferredRender, 0), true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") setTimeout(() => {
+  for (const s of document.querySelectorAll("select")) s.__ipOpenUntil = 0;
+  flushDeferredRender();
+}, 0); }, true);
+setInterval(flushDeferredRender, 1000);
 
 function render(state) {
   lastState = state;
+  if (anySelectOpen()) { deferredRender = true; return; }
   theme = state.theme;
   appearance();
+  if (state.switchTab) setActiveTab(state.switchTab);
 
-  // Barra de seleção de telas (1 a 4 + Grade/Colunas)
-  const sc = state.screenCount || state.accounts.length || 2;
-  const screenBar = document.getElementById("screen-bar");
-  const btns = [1, 2, 3, 4].map(n => {
-    const b = el("button", "pill" + (n === sc ? " active" : ""), n + (n === 1 ? " tela" : " telas"));
-    b.type = "button";
-    b.addEventListener("click", () => send({ action: "screens", id: String(n), y: 0 }));
-    return b;
-  });
-  if (sc >= 3) {
-    const lb = el("button", "pill layout", state.layoutMode === "cols" ? "▥" : "⊞ 2×2");
-    lb.type = "button";
-    lb.title = state.layoutMode === "cols" ? "Mudar para Grade 2×2" : "Mudar para Colunas";
-    lb.addEventListener("click", () => send({ action: "layout", id: "", y: 0 }));
-    btns.push(lb);
-  }
-  screenBar.replaceChildren(...btns);
-
+  renderTopBars(state);
   renderMarket(state);
   renderBag(state);
+  renderLives(state);
   renderCombat(state);
   renderConfig(state);
 }

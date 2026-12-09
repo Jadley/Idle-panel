@@ -15,18 +15,49 @@ namespace PainelPokeIdle;
 internal sealed class ExtensionCatalog
 {
     public const string HuntFile = "Hunt-for-PokeIdle-1.0.20.zip";
-    private const string HuntDigest = "8425c5d25d0f2a31acb958be1719b8db53514fc9c69fb2a5ec81bd9a3ccf2150";
+    public const string AutoHuntFile = "Auto-Hunt-for-PokeIdle-1.1.1.zip";
+    public const string HuntDigest = "8425c5d25d0f2a31acb958be1719b8db53514fc9c69fb2a5ec81bd9a3ccf2150";
+    public const string AutoHuntDigest = "4c9e1d9601842ee20efcf7fa3bdaae0083eb425ca001bffe84c0eacb5362c98c";
     private readonly LocalStore store;
     private readonly SemaphoreSlim sync = new SemaphoreSlim(1, 1);
     public ExtensionCatalog(LocalStore store) { this.store = store; }
 
     private string Folder(Guid key) => Path.Combine(store.Root, "Extensoes", key.ToString("N"));
 
+    public static bool IsHuntFamily(Addon a) =>
+        a != null && (a.Digest == HuntDigest || a.Digest == AutoHuntDigest ||
+                      string.Equals(a.Name, "/hunt for PokeIdle", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(a.Name, "Auto Hunt for PokeIdle", StringComparison.OrdinalIgnoreCase));
+
+    public void SetEnabled(Addon target, bool enabled)
+    {
+        if (target == null) return;
+        target.Enabled = enabled;
+        if (enabled && IsHuntFamily(target))
+        {
+            foreach (var other in store.Data.Addons.Where(a => a.Key != target.Key && IsHuntFamily(a)))
+                other.Enabled = false;
+        }
+    }
+
     public void InstallBundled()
     {
-        var source = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Extensoes", HuntFile);
-        if (!store.Data.HuntImported && File.Exists(source))
-            Import(source, _ => true, true);
+        var extDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Extensoes");
+        var huntSource = Path.Combine(extDir, HuntFile);
+        if (!store.Data.HuntImported && File.Exists(huntSource))
+            Import(huntSource, _ => true, true);
+
+        var autoSource = Path.Combine(extDir, AutoHuntFile);
+        if (!store.Data.AutoHuntImported && File.Exists(autoSource))
+        {
+            Import(autoSource, _ => true, true);
+            var autoAddon = store.Data.Addons.FirstOrDefault(a => a.Digest == AutoHuntDigest);
+            if (autoAddon != null)
+            {
+                SetEnabled(autoAddon, true);
+                store.Save();
+            }
+        }
     }
 
     public void ImportSelection(string path, Func<string, bool> approve)
@@ -76,10 +107,17 @@ internal sealed class ExtensionCatalog
         using var stream = File.OpenRead(zipPath);
         using var sha = SHA256.Create();
         string digest = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
-        if (bundled && digest != HuntDigest) throw new InvalidDataException("O ZIP da /hunt difere do pacote verificado.");
+        if (bundled && digest != HuntDigest && digest != AutoHuntDigest)
+            throw new InvalidDataException("O ZIP da extensão embutida difere do pacote verificado.");
         if (store.Data.Addons.Any(a => a.Digest == digest))
         {
-            if (bundled) { store.Data.HuntImported = true; store.Save(); return; }
+            if (bundled)
+            {
+                if (digest == HuntDigest) store.Data.HuntImported = true;
+                if (digest == AutoHuntDigest) store.Data.AutoHuntImported = true;
+                store.Save();
+                return;
+            }
             throw new InvalidDataException("Este pacote já está no catálogo.");
         }
         stream.Position = 0;
@@ -121,10 +159,22 @@ internal sealed class ExtensionCatalog
                 entry.ExtractToFile(target);
             }
             var previousHunt = store.Data.HuntImported;
+            var previousAutoHunt = store.Data.AutoHuntImported;
             store.Data.Addons.Add(addon);
-            if (bundled) store.Data.HuntImported = true;
+            if (addon.Enabled && IsHuntFamily(addon)) SetEnabled(addon, true);
+            if (bundled)
+            {
+                if (digest == HuntDigest) store.Data.HuntImported = true;
+                if (digest == AutoHuntDigest) store.Data.AutoHuntImported = true;
+            }
             try { store.Save(); }
-            catch { store.Data.Addons.Remove(addon); store.Data.HuntImported = previousHunt; throw; }
+            catch
+            {
+                store.Data.Addons.Remove(addon);
+                store.Data.HuntImported = previousHunt;
+                store.Data.AutoHuntImported = previousAutoHunt;
+                throw;
+            }
         }
         catch { Directory.Delete(folder, true); throw; }
     }
