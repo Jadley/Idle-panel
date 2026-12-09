@@ -1,24 +1,24 @@
 # IdlePanel
 
-Abra duas contas do PokéIdle lado a lado na mesma janela. Cada lado guarda seu próprio login, avisa quando a conexão cai e pode recarregar o jogo sem interromper a outra conta.
+Abra de uma a quatro contas do PokéIdle na mesma janela. Cada sessão guarda seu próprio login, avisa quando a conexão cai e pode recarregar o jogo individualmente.
 
 ## Baixe o IdlePanel
 
-A versão 0.6.2 tem instaladores para Mac e Windows. Para acessar a release no repositório privado, entre no GitHub com uma conta convidada.
+A beta 0.7.0 tem instaladores para Mac e Windows. Para acessar a release no repositório privado, entre no GitHub com uma conta convidada.
 
 | Seu computador | Instalador |
 | --- | --- |
-| Mac com chip M1 ou posterior e macOS 14+ | [Baixar imagem de disco (.dmg)](https://github.com/Jadley/Idle-panel/releases/latest/download/IdlePanel-macOS-Apple-Silicon.dmg) |
-| Windows 10/11 x64 (Intel ou AMD) | [Baixar instalador (.exe)](https://github.com/Jadley/Idle-panel/releases/latest/download/IdlePanel-Windows-x64-Setup.exe) |
+| Mac com chip M1 ou posterior e macOS 14+ | [Baixar imagem de disco (.dmg)](https://github.com/Jadley/Idle-panel/releases/download/v0.7.0/IdlePanel-macOS-Apple-Silicon.dmg) |
+| Windows 10/11 x64 (Intel ou AMD) | [Baixar instalador (.exe)](https://github.com/Jadley/Idle-panel/releases/download/v0.7.0/IdlePanel-Windows-x64-Setup.exe) |
 
-As notas da versão e o arquivo com as somas SHA-256 estão na [release do GitHub](https://github.com/Jadley/Idle-panel/releases/latest).
+As notas da versão e o arquivo com as somas SHA-256 estão na [release do GitHub](https://github.com/Jadley/Idle-panel/releases/tag/v0.7.0).
 
 ## Instalar e jogar
 
 **Mac**
 
 1. Feche o IdlePanel se ele estiver aberto. Abra o arquivo `.dmg` e arraste **IdlePanel** para **Aplicativos**.
-2. Abra o IdlePanel em **Aplicativos**. Entre com uma conta em cada lado.
+2. Abra o IdlePanel em **Aplicativos**. Entre com uma conta em cada tela.
 3. Permita notificações se quiser receber alertas fora da janela. O app usa assinatura local. [Orientação da Apple para a primeira abertura](https://support.apple.com/pt-br/102445)
 
 **Windows**
@@ -29,9 +29,12 @@ As notas da versão e o arquivo com as somas SHA-256 estão na [release do GitHu
 
 O instalador de Windows ainda não tem assinatura de editor. O fluxo de publicação testa instalação, reinstalação e remoção em uma máquina Windows do GitHub. O login no jogo e a verificação humana ainda aguardam confirmação em um PC de teste.
 
-## Usar as duas contas
+## Usar o painel
 
-- **Trocar o nome de uma conta ou ajustar os alertas.** No Windows, clique em **Sessões e extensões**. No Mac, use o botão de barra lateral no título da janela. Clique no nome da conta, ajuste as opções e salve.
+- **Escolher o número de telas.** Use **1T a 4T** na barra superior. Com três ou quatro telas, alterne entre grade e colunas.
+- **Acompanhar o jogo.** A barra lateral reúne **Mercado**, **Bolsa/Auto**, **Combate** e **Contas**. A reposição automática de itens é opcional e configurável por conta.
+- **Fechar a janela.** Use o ícone na bandeja do Windows ou na barra de menus do Mac para voltar ao painel ou escolher **Sair**.
+- **Trocar o nome de uma conta ou ajustar os alertas.** No Windows, clique em **Sessões e monitor**. No Mac, use o botão de barra lateral no título da janela. Na aba **Contas**, clique no nome da conta, ajuste as opções e salve.
 - **Recuperar uma conexão.** Com a recarga automática ligada, o app espera cerca de 30 segundos pela reconexão do jogo. Se a falha continuar, recarrega apenas o painel afetado. Sem internet, aguarda a rede voltar. Use **↻** para recarregar uma conta manualmente.
 - **Voltar a jogar depois.** Basta reabrir o IdlePanel no mesmo computador. Cada perfil conserva sua sessão enquanto ela estiver válida no jogo. O monitor de quedas funciona com o app aberto e o computador acordado.
 
@@ -49,13 +52,13 @@ Na versão 0.6.0, cada cartão indica se a recarga é automática ou manual. Cli
 
 ## Ativar a extensão /hunt
 
-A **/hunt for PokeIdle**, de Liang, mostra um ranking de locais de caça para o Pokémon em campo. No Windows, o pacote já inclui a versão 1.0.20 e a ativa nas duas contas na primeira abertura. [Página da extensão](https://chromewebstore.google.com/detail/hunt-for-pokeidle/mhnplloljgchpfpcpbhmcokmnefodjnh)
+A **/hunt for PokeIdle**, de Liang, mostra um ranking de locais de caça para o Pokémon em campo. No Windows, o pacote já inclui a versão 1.0.20 e a habilita nos perfis usados pelo painel. [Página da extensão](https://chromewebstore.google.com/detail/hunt-for-pokeidle/mhnplloljgchpfpcpbhmcokmnefodjnh)
 
-No **macOS 15.4 ou posterior**, faça a instalação uma vez para as duas contas.
+No **macOS 15.4 ou posterior**, faça a instalação uma vez para as sessões.
 
 1. Baixe a [extensão /hunt em ZIP](downloads/Hunt-for-PokeIdle-1.0.20.zip?raw=true).
-2. Na barra lateral do IdlePanel, abra **Extensões → Adicionar extensão…**. Escolha o ZIP. Se o navegador já o tiver extraído, selecione a pasta que contém `manifest.json`.
-3. Clique em **Ativar nas duas**. Recarregue cada conta com **↻** quando for conveniente para a sua partida.
+2. Na aba **Contas** da barra lateral, abra **Extensões → Adicionar extensão**. Escolha o ZIP. Se o navegador já o tiver extraído, selecione a pasta que contém `manifest.json`.
+3. Confirme a ativação nas sessões. Recarregue cada conta com **↻** quando for conveniente para a sua partida.
 4. Com um Pokémon em campo, clique em **/hunt** acima dele. Cada conta guarda suas próprias preferências de ordenação.
 
 <details>
@@ -99,6 +102,6 @@ dotnet run --project test/windows/webview/TesteWebView.csproj -- (Resolve-Path d
 
 ## Publicar uma versão
 
-Copie os dois instaladores validados de `dist/` para `downloads/vX.Y.Z/`, usando a versão dos manifests do Mac e do Windows. Na mesma pasta, escreva as mudanças em `NOTAS.md` e gere `SHA256SUMS.txt` com `shasum -a 256 *.dmg *.exe > SHA256SUMS.txt`. Ao enviar as notas para `main`, o GitHub Actions prepara um rascunho, baixa e compara os anexos e publica a release. Os nomes estáveis dos instaladores mantêm os links de download da versão mais recente.
+Copie os dois instaladores validados de `dist/` para `downloads/vX.Y.Z/`, usando a versão dos manifests do Mac e do Windows. Na mesma pasta, escreva as mudanças em `NOTAS.md` e gere `SHA256SUMS.txt` com `shasum -a 256 *.dmg *.exe > SHA256SUMS.txt`. Ao enviar as notas para `main`, o GitHub Actions prepara um rascunho, baixa e compara os anexos e publica a release. Para publicar como pré-release e manter a versão estável existente, inclua um arquivo `BETA` na pasta da versão. O README deve apontar para a tag enviada aos testadores.
 
 A build do Windows ofusca os nomes internos do executável próprio. A do Mac remove símbolos de depuração e símbolos locais. O código-fonte nativo, os arquivos PDB e o mapa da ofuscação ficam fora dos instaladores. HTML e JavaScript usados pela WebView continuam acessíveis a quem inspecionar o aplicativo.

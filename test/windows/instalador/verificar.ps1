@@ -33,6 +33,15 @@ if ($assembly.GetType("PainelPokeIdle.MainWindow")) { throw "Private type names 
 $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $prefs = $serializer.Deserialize('{"Accounts":[{"Name":"Esquerda"},{"Name":"Direita"}],"Theme":"dark"}', $assembly.GetType("PainelPokeIdle.Preferences", $true))
 if ($prefs.Accounts[1].Name -ne "Direita" -or $prefs.Theme -ne "dark") { throw "Preferences contract changed." }
+$fresh = [Activator]::CreateInstance($prefs.GetType())
+if ($fresh.Accounts.Length -ne 4 -or $fresh.ScreenCount -ne 2 -or $fresh.LayoutMode -ne "grid") {
+    throw "Unexpected initial screen configuration."
+}
+foreach ($account in ($fresh.Accounts + $prefs.Accounts)) {
+    if ($account.AutoBuyBalls -or $account.AutoBuyPotions -or $account.AutoBuyRevives) {
+        throw "Automatic buying must be opt-in."
+    }
+}
 $action = @($assembly.GetTypes() | Where-Object { $_.GetProperty("action") -and $_.GetProperty("y") })
 if ($action.Count -ne 1) { throw "Sidebar contract missing." }
 $msg = $serializer.Deserialize('{"action":"session","id":"1","y":24}', $action[0])

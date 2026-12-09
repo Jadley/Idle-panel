@@ -35,6 +35,8 @@ jobs:
           set -euo pipefail
           tag="v$(python3 -c 'import plistlib; print(plistlib.load(open("nativo/Info.plist", "rb"))["CFBundleShortVersionString"])')"
           cd "downloads/$tag"
+          channel=(--prerelease=false --latest)
+          if [[ -f BETA ]]; then channel=(--prerelease --latest=false); fi
           mac=IdlePanel-macOS-Apple-Silicon.dmg
           win=IdlePanel-Windows-x64-Setup.exe
           sha256sum --check --strict SHA256SUMS.txt
@@ -52,6 +54,6 @@ jobs:
           gh release download "$tag" --dir "$check_dir" --pattern "$mac" --pattern "$win" --pattern SHA256SUMS.txt
           for asset in "${assets[@]}"; do cmp "$asset" "$check_dir/$asset"; done
           if [[ "$draft" == true ]]; then
-            gh release edit "$tag" --draft=false --latest
+            gh release edit "$tag" --draft=false "${channel[@]}"
           fi
           gh release view "$tag" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
