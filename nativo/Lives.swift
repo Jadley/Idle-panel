@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import WebKit
 
 struct OfficialStreamerInfo {
@@ -81,6 +82,9 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         var channel = ""
         var reason = ""
         var playing = false
+        var checked = false
+        var generation = 0
+        var lastChestClicks = 0
         var lastVideoTime: Double = -1
         var stalls = 0
         var webView: WKWebView?
@@ -91,7 +95,17 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
 
         func toDict() -> [String: Any] {
-            ["site": site, "slot": slotIndex, "channel": channel, "reason": reason, "playing": playing]
+            ["site": site, "index": slotIndex, "channel": channel, "reason": reason,
+             "playing": playing, "checked": checked]
+        }
+
+        func resetPlayback() {
+            generation += 1
+            playing = false
+            checked = false
+            lastVideoTime = -1
+            lastChestClicks = 0
+            stalls = 0
         }
     }
 
@@ -100,17 +114,17 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         var channel = ""
         var channelId = ""
         var points: Int?
-        var live = false
-        var slotStatus = ""
+        var confirmedAt: Int64?
         var error = ""
         var rewards: [[String: Any]] = []
 
         func toDict() -> [String: Any] {
             var d: [String: Any] = [
                 "site": site, "channel": channel, "channelId": channelId,
-                "live": live, "slotStatus": slotStatus, "error": error, "rewards": rewards
+                "error": error, "rewards": rewards
             ]
             if let points { d["points"] = points }
+            if let confirmedAt { d["confirmedAt"] = confirmedAt }
             return d
         }
     }
@@ -126,8 +140,9 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         let kickSlots = [LiveSlot(site: "kick", slotIndex: 0), LiveSlot(site: "kick", slotIndex: 1)]
         var twitchLogged = false
         var kickLogged = false
-        var chestClaims = 0
-        var lastKnownChestClaims = 0
+        var pointSessions: [String: SHA256.Digest] = [:]
+        var refreshingPoints = false
+        var refreshAfterRedeem = false
         var points: [ChannelPointsStatus] = []
         var initialized = false
 
@@ -151,6 +166,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private var busyWatchdog = false
     private var busyPoints = false
     private let logFileURL: URL
+    private let pointsHistory: HistoricoPontosLives
 
     var claimTwitchChest: Bool {
         get { defaults.object(forKey: "lives.claimChest") as? Bool ?? true }
@@ -179,6 +195,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             .appendingPathComponent("com.jadlabs.painelpokeidle.webkit", isDirectory: true)
         try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
         self.logFileURL = appSupport.appendingPathComponent("resgates.log")
+        self.pointsHistory = HistoricoPontosLives(arquivo: appSupport.appendingPathComponent("variacoes-lives.json"))
         super.init()
         loadRedeemLog()
         compileAdBlockRules()
@@ -334,6 +351,16 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         decisionHandler(allowed ? .allow : .cancel)
     }
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        for rt in runtimes.values {
+            if let slot = (rt.twitchSlots + rt.kickSlots).first(where: { $0.webView === webView }) {
+                slot.resetPlayback()
+                onStateChanged()
+                break
+            }
+        }
+    }
+
     private func ensureRuntimeInitialized(_ rt: AccountRuntime, pane: AccountPane) {
         guard !rt.initialized else { return }
         rt.initialized = true
@@ -436,7 +463,14 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         switch mode {
         case "twitch-login": targetIdx = 0
         case "kick-login": targetIdx = 1
-        default: targetIdx = 2
+        case "twitch-slot-1": targetIdx = 2
+        case "twitch-slot-2": targetIdx = 3
+        case "kick-slot-1": targetIdx = 4
+        case "kick-slot-2": targetIdx = 5
+        default:
+            let slots = rt.twitchSlots + rt.kickSlots
+            targetIdx = 2 + (slots.firstIndex(where: { $0.playing })
+                ?? slots.firstIndex(where: { !$0.channel.isEmpty }) ?? 0)
         }
         rt.tabSwitcher?.selectedSegment = targetIdx
         if let seg = rt.tabSwitcher { liveTabChanged(seg) }
@@ -459,8 +493,18 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private func refreshLoginStatus(_ rt: AccountRuntime, pane: AccountPane) async {
         let tw = await credentials(for: pane, site: "twitch")
         let kk = await credentials(for: pane, site: "kick")
-        rt.twitchLogged = !(tw.token ?? "").isEmpty
-        rt.kickLogged = !(kk.token ?? "").isEmpty
+        updatePointSession(rt, profile: pane.settings.profileSlot, site: "twitch", token: tw.token)
+        updatePointSession(rt, profile: pane.settings.profileSlot, site: "kick", token: kk.token)
+    }
+
+    private func updatePointSession(_ rt: AccountRuntime, profile: Int, site: String, token: String?) {
+        let session = token.flatMap { $0.isEmpty ? nil : SHA256.hash(data: Data($0.utf8)) }
+        if rt.pointSessions[site] != session {
+            pointsHistory.reiniciarSessao(perfil: profile, site: site)
+            rt.pointSessions[site] = session
+            rt.points.removeAll { $0.site == site }
+        }
+        if site == "twitch" { rt.twitchLogged = session != nil } else { rt.kickLogged = session != nil }
     }
 
     private func candidateChannels(site: String) -> [String] {
@@ -552,8 +596,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             slot.reason = target.reason
             if slot.channel.caseInsensitiveCompare(target.channel) == .orderedSame { continue }
             slot.channel = target.channel
-            slot.stalls = 0
-            slot.lastVideoTime = -1
+            slot.resetPlayback()
             guard let wv = slot.webView else { continue }
             if slot.channel.isEmpty {
                 wv.load(URLRequest(url: URL(string: "about:blank")!))
@@ -602,39 +645,34 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         for pane in panes.prefix(activeCount) where !pane.settings.off && pane.settings.livesEnabled {
             let rt = runtime(for: pane)
             for slot in rt.twitchSlots + rt.kickSlots {
-                guard !slot.channel.isEmpty, let wv = slot.webView else {
+                guard !slot.channel.isEmpty, let wv = slot.webView, !wv.isLoading else {
                     slot.playing = false
                     continue
                 }
+                let generation = slot.generation
                 let flag = claimTwitchChest ? "true" : "false"
                 let js = """
                 window.__ipClaimChest = \(flag);
                 const v = document.querySelector('video');
                 if (v) { v.muted = true; v.volume = 0; if (v.paused && v.readyState >= 2) v.play().catch(()=>{}); }
-                return { t: v ? Number(v.currentTime || 0) : -1, paused: v ? !!v.paused : true, claims: Number(window.__ipChestClaims || 0) };
+                return { t: v ? Number(v.currentTime) : -1, ready: !!v && !v.paused && !v.ended && v.readyState >= 2,
+                         claims: Number(window.__ipChestClaims || 0) };
                 """
-                if let res = (try? await wv.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)) as? [String: Any] {
-                    let curT = (res["t"] as? Double) ?? -1
-                    let paused = (res["paused"] as? Bool) ?? true
-                    let claims = (res["claims"] as? Int) ?? 0
-                    if claims > rt.lastKnownChestClaims {
-                        let diff = claims - rt.lastKnownChestClaims
-                        rt.lastKnownChestClaims = claims
-                        rt.chestClaims += diff
-                        appendLog("\(pane.settings.name): Baú +50 pts Twitch coletado em \(slot.channel)")
-                    }
-                    if curT > 0 && curT != slot.lastVideoTime && !paused {
-                        slot.playing = true
-                        slot.stalls = 0
-                    } else {
-                        slot.playing = false
-                        slot.stalls += 1
-                        if slot.stalls >= 4 {
-                            slot.stalls = 0
-                            wv.reload()
-                        }
-                    }
-                    slot.lastVideoTime = curT
+                let res = (try? await wv.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)) as? [String: Any]
+                guard generation == slot.generation, !wv.isLoading else { continue }
+                let time = (res?["t"] as? Double) ?? -1
+                let ready = res?["ready"] as? Bool == true
+                slot.checked = slot.lastVideoTime >= 0 || !ready
+                slot.playing = ready && slot.lastVideoTime >= 0 && time > slot.lastVideoTime
+                slot.lastVideoTime = ready ? time : -1
+                slot.stalls = slot.playing ? 0 : slot.stalls + 1
+                if slot.site == "twitch", let clicks = res?["claims"] as? Int, clicks > slot.lastChestClicks {
+                    slot.lastChestClicks = clicks
+                    appendLog("\(pane.settings.name) [Twitch/\(slot.channel)]: tentativa de coletar baú")
+                }
+                if slot.stalls >= 4 {
+                    slot.resetPlayback()
+                    wv.reload()
                 }
             }
         }
@@ -660,86 +698,116 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         return ""
     }
 
-    func refreshAccountPoints(side: Int) async {
+    func refreshAccountPoints(side: Int, allowAutoRedeem: Bool = true) async {
         let panes = getAccounts()
         guard panes.indices.contains(side) else { return }
         let pane = panes[side]
         let rt = runtime(for: pane)
+        if rt.refreshingPoints {
+            rt.refreshAfterRedeem = rt.refreshAfterRedeem || !allowAutoRedeem
+            return
+        }
+
+        rt.refreshingPoints = true
+        defer { rt.refreshingPoints = false }
         ensureRuntimeInitialized(rt, pane: pane)
-        await refreshLoginStatus(rt, pane: pane)
-
-        var list: [ChannelPointsStatus] = []
-
-        if rt.twitchLogged, let wv = rt.twitchSlots.first(where: { $0.webView != nil })?.webView ?? rt.twitchLoginView {
-            let twCreds = await credentials(for: pane, site: "twitch")
-            if let token = twCreds.token, !token.isEmpty {
-                for ch in candidateChannels(site: "twitch").prefix(6) {
-                    let st = await queryTwitchChannelPoints(webView: wv, token: token, deviceId: twCreds.deviceId ?? "", channel: ch)
-                    if let slotIdx = rt.twitchSlots.firstIndex(where: { $0.channel.caseInsensitiveCompare(ch) == .orderedSame }) {
-                        st.slotStatus = "Vaga \(slotIdx + 1)"
-                    } else {
-                        st.slotStatus = st.live ? "ao vivo" : "offline"
-                    }
-                    list.append(st)
-                    let target = pane.settings.autoRedeemTwitch
-                    if !target.isEmpty, let pts = st.points, pts > 0 {
-                        let matching = st.rewards.filter {
-                            (($0["kind"] as? String) == target) &&
-                            (($0["affordable"] as? Bool) == true) &&
-                            (((($0["blocked"] as? String) ?? "").isEmpty))
-                        }
-                        if let rw = matching.last {
-                            _ = await redeemManual(
-                                side: side, site: "twitch", channel: ch,
-                                rewardId: (rw["id"] as? String) ?? "",
-                                cost: (rw["cost"] as? Int) ?? 0,
-                                title: (rw["title"] as? String) ?? "",
-                                channelId: st.channelId,
-                                prompt: (rw["prompt"] as? String) ?? "",
-                                isAuto: true
-                            )
-                        }
-                    }
-                }
+        var canRedeem = allowAutoRedeem
+        repeat {
+            rt.refreshAfterRedeem = false
+            for site in ["twitch", "kick"] {
+                await scanPoints(pane: pane, rt: rt, side: side, site: site, allowAutoRedeem: canRedeem)
             }
+            pointsHistory.salvar()
+            onStateChanged()
+            canRedeem = false
+        } while rt.refreshAfterRedeem
+    }
+
+    private func pointView(_ rt: AccountRuntime, site: String) async -> WKWebView? {
+        let twitch = site == "twitch"
+        let login = twitch ? rt.twitchLoginView : rt.kickLoginView
+        let slots = twitch ? rt.twitchSlots : rt.kickSlots
+        let hosts = twitch
+            ? ["twitch.tv", "www.twitch.tv", "player.twitch.tv"]
+            : ["kick.com", "www.kick.com", "player.kick.com"]
+        func ready(_ view: WKWebView) -> Bool {
+            guard !view.isLoading, let url = view.url, url.scheme == "https",
+                  let host = url.host else { return false }
+            return hosts.contains(host)
+        }
+        if let login, ready(login) { return login }
+
+        if let login, !login.isLoading, login.url == nil || login.url?.absoluteString == "about:blank" {
+            let address = twitch ? "https://www.twitch.tv/login" : "https://kick.com/"
+            login.load(URLRequest(url: URL(string: address)!))
+        }
+        for _ in 0..<20 {
+            if Task.isCancelled { return nil }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if let login, ready(login) { return login }
+        }
+        return slots.filter { !$0.channel.isEmpty }.compactMap(\.webView).first(where: ready)
+    }
+
+    private func scanPoints(pane: AccountPane, rt: AccountRuntime, side: Int, site: String,
+                            allowAutoRedeem: Bool) async {
+        let twitch = site == "twitch"
+        let creds = await credentials(for: pane, site: site)
+        let profile = pane.settings.profileSlot
+        let token = creds.token ?? ""
+        updatePointSession(rt, profile: profile, site: site, token: token)
+        guard !token.isEmpty else { return }
+
+        let slots = twitch ? rt.twitchSlots : rt.kickSlots
+        var seen = Set<String>()
+        let channels = (slots.map(\.channel) + candidateChannels(site: site))
+            .filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(6)
+        guard !channels.isEmpty else { return }
+
+        let view = await pointView(rt, site: site)
+        var statuses: [ChannelPointsStatus] = []
+        for channel in channels {
+            let status: ChannelPointsStatus
+            if let view, twitch {
+                status = await queryTwitchChannelPoints(webView: view, token: token,
+                                                        deviceId: creds.deviceId ?? "", channel: channel)
+            } else if let view {
+                status = await queryKickChannelPoints(webView: view, token: token, channel: channel)
+            } else {
+                status = ChannelPointsStatus()
+                status.site = site
+                status.channel = channel
+                status.error = "Página da plataforma indisponível"
+            }
+            statuses.append(status)
         }
 
-        if rt.kickLogged, let wv = rt.kickSlots.first(where: { $0.webView != nil })?.webView ?? rt.kickLoginView {
-            let kkCreds = await credentials(for: pane, site: "kick")
-            if let token = kkCreds.token, !token.isEmpty {
-                for ch in candidateChannels(site: "kick").prefix(6) {
-                    let st = await queryKickChannelPoints(webView: wv, token: token, channel: ch)
-                    if let slotIdx = rt.kickSlots.firstIndex(where: { $0.channel.caseInsensitiveCompare(ch) == .orderedSame }) {
-                        st.slotStatus = "Vaga \(slotIdx + 1)"
-                    } else {
-                        st.slotStatus = st.live ? "ao vivo" : "offline"
-                    }
-                    list.append(st)
-                    let target = pane.settings.autoRedeemKick
-                    if !target.isEmpty, let pts = st.points, pts > 0 {
-                        let matching = st.rewards.filter {
-                            (($0["kind"] as? String) == target) &&
-                            (($0["affordable"] as? Bool) == true) &&
-                            (((($0["blocked"] as? String) ?? "").isEmpty))
-                        }
-                        if let rw = matching.last {
-                            _ = await redeemManual(
-                                side: side, site: "kick", channel: ch,
-                                rewardId: (rw["id"] as? String) ?? "",
-                                cost: (rw["cost"] as? Int) ?? 0,
-                                title: (rw["title"] as? String) ?? "",
-                                channelId: st.channelId,
-                                prompt: (rw["prompt"] as? String) ?? "",
-                                isAuto: true
-                            )
-                        }
-                    }
-                }
-            }
+        let currentToken = await credentials(for: pane, site: site).token
+        guard currentToken == creds.token else {
+            updatePointSession(rt, profile: profile, site: site, token: currentToken)
+            return
         }
+        for status in statuses {
+            let saldo = pointsHistory.registrar(perfil: profile, site: site, canal: status.channel,
+                                               confirmado: status.error.isEmpty ? status.points : nil)
+            status.points = saldo?.valor
+            status.confirmedAt = saldo?.timestamp
+        }
+        rt.points.removeAll { $0.site == site }
+        rt.points.append(contentsOf: statuses)
 
-        rt.points = list
-        onStateChanged()
+        let target = twitch ? pane.settings.autoRedeemTwitch : pane.settings.autoRedeemKick
+        guard allowAutoRedeem, !target.isEmpty else { return }
+        for status in statuses where status.error.isEmpty {
+            guard let reward = status.rewards.last(where: {
+                ($0["kind"] as? String) == target && ($0["affordable"] as? Bool) == true
+            }) else { continue }
+            let result = await redeemManual(side: side, site: site, channel: status.channel,
+                rewardId: (reward["id"] as? String) ?? "", cost: (reward["cost"] as? Int) ?? 0,
+                title: (reward["title"] as? String) ?? "", channelId: status.channelId,
+                prompt: (reward["prompt"] as? String) ?? "", isAuto: true)
+            if result == "ok" { rt.refreshAfterRedeem = true }
+        }
     }
 
     private func queryTwitchChannelPoints(webView: WKWebView, token: String, deviceId: String, channel: String) async -> ChannelPointsStatus {
@@ -747,12 +815,12 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         st.site = "twitch"
         st.channel = channel
         let js = """
+        if (location.protocol !== 'https:' || !['www.twitch.tv', 'twitch.tv', 'player.twitch.tv'].includes(location.hostname)) return {};
         const headers = { 'Client-Id': clientId, 'Authorization': 'OAuth ' + token, 'Content-Type': 'application/json' };
         if (deviceId) headers['X-Device-Id'] = deviceId;
         const q = `query($login:String!){
           user(login:$login){
             id
-            stream{ id }
             channel{
               self{ communityPoints{ balance } }
               communityPointsSettings{
@@ -761,8 +829,9 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             }
           }
         }`;
-        const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify({ query: q, variables: { login } }) });
-        return await r.json();
+        const r = await fetch('https://gql.twitch.tv/gql', { method: 'POST', headers, cache: 'no-store',
+          signal: AbortSignal.timeout(8000), body: JSON.stringify({ query: q, variables: { login } }) });
+        return r.ok ? await r.json() : {};
         """
         guard let root = (try? await webView.callAsyncJavaScript(
             js,
@@ -775,11 +844,10 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             return st
         }
         st.channelId = (user["id"] as? String) ?? ""
-        st.live = (user["stream"] as? [String: Any]) != nil
         if let chObj = user["channel"] as? [String: Any] {
             if let selfObj = chObj["self"] as? [String: Any],
                let cp = selfObj["communityPoints"] as? [String: Any],
-               let bal = cp["balance"] as? Int {
+               let bal = cp["balance"] as? Int, bal >= 0 {
                 st.points = bal
             }
             if let cps = chObj["communityPointsSettings"] as? [String: Any],
@@ -791,7 +859,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
                     let prompt = (rw["prompt"] as? String) ?? ""
                     let kind = Self.classifyKind(title)
                     guard !kind.isEmpty, (title + " " + prompt).lowercased().contains("pokeidle") else { return nil }
-                    let cost = (rw["cost"] as? Int) ?? 0
+                    guard let cost = rw["cost"] as? Int, cost >= 0 else { return nil }
                     let paused = (rw["isPaused"] as? Bool) ?? false
                     let inStock = (rw["isInStock"] as? Bool) ?? true
                     let cooldown = rw["cooldownExpiresAt"] as? String
@@ -808,6 +876,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
                 }.sorted { (($0["cost"] as? Int) ?? 0) < (($1["cost"] as? Int) ?? 0) }
             }
         }
+        if st.points == nil { st.error = "A Twitch não retornou um saldo" }
         return st
     }
 
@@ -816,17 +885,20 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         st.site = "kick"
         st.channel = channel
         let js = """
-        const headers = { 'Accept': 'application/json', 'Authorization': 'Bearer ' + token };
-        const chRes = await fetch('https://kick.com/api/v2/channels/' + slug, { headers });
-        const ch = chRes.ok ? await chRes.json() : null;
-        const rwRes = await fetch('https://kick.com/api/v2/channels/' + slug + '/rewards', { headers });
-        const rw = rwRes.ok ? await rwRes.json() : null;
-        let pts = -1;
-        try {
-          const meRes = await fetch('https://kick.com/api/v2/channels/' + slug + '/points', { headers });
-          if (meRes.ok) { const mj = await meRes.json(); pts = Number(mj?.data?.points ?? mj?.points ?? -1); }
-        } catch {}
-        return { live: !!ch?.livestream, id: String(ch?.id || ''), pts, rewards: rw?.data || rw || [] };
+        if (location.protocol !== 'https:' || !['kick.com', 'www.kick.com', 'player.kick.com'].includes(location.hostname)) return {};
+        const headers = { 'Accept': 'application/json', 'x-app-platform': 'web', 'Authorization': 'Bearer ' + token };
+        const base = 'https://kick.com/api/v2/channels/' + encodeURIComponent(slug);
+        const get = async url => {
+          try {
+            const r = await fetch(url, { headers, cache: 'no-store', credentials: 'include', signal: AbortSignal.timeout(8000) });
+            return r.ok ? await r.json() : null;
+          } catch { return null; }
+        };
+        const [rw, me] = await Promise.all([get(base + '/rewards'), get(base + '/points')]);
+        const raw = me?.data?.points ?? me?.points;
+        const pts = typeof raw === 'string' && /^[0-9]+$/.test(raw) ? Number(raw) : raw;
+        return { pts: Number.isSafeInteger(pts) && pts >= 0 ? pts : -1,
+                 rewards: rw?.data || rw || [] };
         """
         guard let root = (try? await webView.callAsyncJavaScript(
             js, arguments: ["token": token, "slug": channel.lowercased()], in: nil, contentWorld: .page
@@ -834,9 +906,9 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             st.error = "indisponível"
             return st
         }
-        st.channelId = (root["id"] as? String) ?? ""
-        st.live = (root["live"] as? Bool) ?? false
+        st.channelId = channel
         if let p = root["pts"] as? Int, p >= 0 { st.points = p }
+        if st.points == nil { st.error = "A Kick não retornou um saldo" }
         if let rewards = root["rewards"] as? [[String: Any]] {
             let bal = st.points ?? -1
             st.rewards = rewards.compactMap { rw in
@@ -846,7 +918,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
                 let kind = Self.classifyKind(title)
                 guard !kind.isEmpty, (title + " " + desc).lowercased().contains("pokeidle") else { return nil }
                 let idVal = rw["id"].map { String(describing: $0) } ?? ""
-                let cost = (rw["cost"] as? Int) ?? 0
+                guard let cost = rw["cost"] as? Int, cost >= 0 else { return nil }
                 let paused = (rw["is_paused"] as? Bool) ?? false
                 let blocked = paused ? "pausado" : ""
                 return [
@@ -901,7 +973,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             )) as? String) ?? "falha"
             if res == "ok" {
                 appendLog("\(pane.settings.name) [Twitch/\(channel)]\(isAuto ? " (AUTO)" : ""): Resgatou '\(title)' (-\(cost) pts)")
-                await refreshAccountPoints(side: side)
+                if !isAuto { await refreshAccountPoints(side: side, allowAutoRedeem: false) }
             } else {
                 appendLog("\(pane.settings.name) [Twitch/\(channel)]: Falha '\(title)' -> \(res)")
             }
@@ -927,7 +999,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             )) as? String) ?? "falha"
             if res == "ok" {
                 appendLog("\(pane.settings.name) [Kick/\(channel)]\(isAuto ? " (AUTO)" : ""): Resgatou '\(title)' (-\(cost) pts)")
-                await refreshAccountPoints(side: side)
+                if !isAuto { await refreshAccountPoints(side: side, allowAutoRedeem: false) }
             } else {
                 appendLog("\(pane.settings.name) [Kick/\(channel)]: Falha '\(title)' -> \(res)")
             }
@@ -943,10 +1015,10 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         let accList: [[String: Any]] = panes.prefix(count).enumerated().map { idx, pane in
             let rt = runtimes[ObjectIdentifier(pane)]
             let opts = pane.settings
-            let playing = (rt?.twitchSlots.filter { !$0.channel.isEmpty }.count ?? 0)
-                        + (rt?.kickSlots.filter { !$0.channel.isEmpty }.count ?? 0)
+            let playing = (opts.livesEnabled && !opts.off)
+                ? ((rt?.twitchSlots ?? []) + (rt?.kickSlots ?? [])).filter(\.playing).count : 0
             let redeemable = rt?.points.reduce(0) { sum, ch in
-                sum + (ch.rewards.contains(where: { ($0["affordable"] as? Bool) == true }) ? 1 : 0)
+                sum + (ch.error.isEmpty && ch.rewards.contains(where: { ($0["affordable"] as? Bool) == true }) ? 1 : 0)
             } ?? 0
             if opts.livesEnabled && !opts.off {
                 totalPlaying += playing
@@ -956,17 +1028,18 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
                 "side": idx,
                 "name": opts.name,
                 "enabled": opts.livesEnabled,
+                "off": opts.off,
                 "playing": playing,
                 "twitchLogged": rt?.twitchLogged ?? false,
                 "kickLogged": rt?.kickLogged ?? false,
-                "chestClaims": rt?.chestClaims ?? 0,
                 "autoRedeemTwitch": opts.autoRedeemTwitch,
                 "autoRedeemKick": opts.autoRedeemKick,
                 "twitchChoices": opts.twitchSlotChoices,
                 "kickChoices": opts.kickSlotChoices,
                 "twitchSlots": (rt?.twitchSlots ?? []).map { $0.toDict() },
                 "kickSlots": (rt?.kickSlots ?? []).map { $0.toDict() },
-                "channels": (rt?.points ?? []).map { $0.toDict() }
+                "channels": (rt?.points ?? []).map { $0.toDict() },
+                "pointHistory": pointsHistory.eventos(perfil: opts.profileSlot)
             ]
         }
         return [
@@ -975,6 +1048,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             "kickChannels": candidateChannels(site: "kick"),
             "totalPlaying": totalPlaying,
             "totalRedeemable": totalRedeemable,
+            "pointHistoryError": pointsHistory.falhaAoSalvar,
             "log": Array(redeemLog.suffix(25).reversed()),
             "accounts": accList
         ]

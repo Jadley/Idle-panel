@@ -140,6 +140,11 @@ h2 { margin:0; color:var(--muted); font:650 9.5px/1.3 ui-monospace,Consolas,mono
 /* Central de Lives */
 .live-chan { background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:6px 7px; display:grid; gap:4px }
 .live-chan-top { display:flex; justify-content:space-between; align-items:center; gap:6px }
+.live-slots { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px }
+.live-slot { min-width:0; display:grid; gap:3px; text-align:left; overflow-wrap:anywhere }
+.live-slot-state { display:flex; align-items:center; gap:4px; color:var(--muted); font-size:9.5px }
+.live-delta-positive { color:var(--leaf) }
+.live-delta-negative { color:var(--red) }
 .pkg-row { display:flex; flex-wrap:wrap; gap:3px }
 .pkg-btn { background:var(--surface); border:1px solid var(--line); border-radius:5px; padding:2px 6px; font:650 9.5px ui-monospace,Consolas,monospace; color:var(--ink) }
 .pkg-btn.ready { border-color:var(--leaf); background:var(--leaf-bg); color:var(--leaf) }
@@ -223,8 +228,20 @@ h2 { margin:0; color:var(--muted); font:650 9.5px/1.3 ui-monospace,Consolas,mono
   <div class="acc-selector" id="lives-accounts"></div>
   <div class="card" id="lives-controls"></div>
 
+  <div class="sec-head"><h2>Players da conta</h2></div>
+  <div class="card live-slots" id="lives-slots"></div>
+
   <div class="sec-head"><h2>Saldo &amp; Resgate de Bônus (+15%)</h2></div>
   <div class="card" id="lives-channels"></div>
+
+  <div class="sec-head"><h2>Variações de pontos</h2></div>
+  <div class="card">
+    <div class="field">
+      <label for="lives-history-channel">Canal</label>
+      <select id="lives-history-channel"><option value="">Todos os canais</option></select>
+    </div>
+    <div class="log-box" id="lives-history"></div>
+  </div>
 
   <div class="sec-head"><h2>Histórico de Baús &amp; Resgates</h2></div>
   <div class="card"><div class="log-box" id="lives-log"></div></div>
@@ -263,6 +280,7 @@ const ZOOM_LEVELS = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
 let theme = "system", currentTab = "market", selectedSide = 0, lastState = null;
 let autoDirty = false, livesDirty = false;
 let autoLockUntil = 0, livesLockUntil = 0;
+const liveHistoryChannels = new Map();
 
 function bindStableSelect(sel) {
   const isOpen = () => (sel.__ipOpenUntil || 0) > Date.now();
@@ -833,6 +851,77 @@ function pushAutoBuy() {
   });
 }
 
+function liveSiteName(site) {
+  return site === "twitch" ? "Twitch" : "Kick";
+}
+
+function renderLiveSlots(account) {
+  const box = document.getElementById("lives-slots");
+  const slots = ["twitch", "kick"].flatMap(site => {
+    const items = account[site + "Slots"] || [];
+    return [0, 1].map(index => ({ site, index, ...items.find(slot => slot.index === index) }));
+  });
+  const enabled = account.enabled && !account.off;
+  const signature = JSON.stringify([selectedSide, enabled, slots]);
+  if (box.dataset.sig === signature) return;
+  box.dataset.sig = signature;
+  box.replaceChildren(...slots.map(slot => {
+    const assigned = enabled && !!slot.channel;
+    const title = `${liveSiteName(slot.site)} · Vaga ${slot.index + 1}`;
+    const status = !enabled ? "Desativada" : !assigned ? (slot.reason || "Sem canal")
+      : slot.playing ? "Tocando" : slot.checked ? "Sem reprodução" : "Verificando vídeo";
+    const row = el(assigned ? "button" : "div", "live-chan live-slot");
+    const signal = el("span", "live-slot-state");
+    signal.append(el("span", "led" + (assigned && slot.playing ? " on" : "")), el("span", "", status));
+    row.append(el("span", "mkt-sub", title), assigned ? el("strong", "", slot.channel) : el("span", "", "—"), signal);
+    if (assigned) {
+      row.type = "button";
+      row.title = `Abrir ${title}`;
+      row.addEventListener("click", () => send({
+        action: "livesOpenWindow", side: selectedSide, id: `${slot.site}-slot-${slot.index + 1}`
+      }));
+    }
+    return row;
+  }));
+}
+
+function renderLiveHistory(account, storageError) {
+  const select = document.getElementById("lives-history-channel");
+  const box = document.getElementById("lives-history");
+  const events = account.pointHistory || [];
+  const channelKey = event => `${event.site}:${event.channel}`;
+  const channels = Array.from(new Map(events.map(event => [
+    channelKey(event), `${liveSiteName(event.site)} · ${event.channel}`
+  ]))).sort((a, b) => a[1].localeCompare(b[1]));
+  const chosen = liveHistoryChannels.get(selectedSide) || "";
+  const filter = channels.some(([key]) => key === chosen) ? chosen : "";
+  syncSelect(select, [["", "Todos os canais"], ...channels], filter, true, select.dataset.side !== String(selectedSide));
+  select.dataset.side = String(selectedSide);
+  select.onchange = () => {
+    liveHistoryChannels.set(selectedSide, select.value);
+    renderLiveHistory(account, storageError);
+  };
+
+  const visible = filter ? events.filter(event => channelKey(event) === filter) : events;
+  const signature = JSON.stringify([selectedSide, storageError, filter, visible]);
+  if (box.dataset.sig === signature) return;
+  box.dataset.sig = signature;
+  const rows = visible.map(event => {
+    const row = el("div", "");
+    const delta = event.balance - event.previous;
+    const date = new Date(event.timestamp).toLocaleString("pt-BR");
+    row.append(
+      el("span", "", `${date} · ${liveSiteName(event.site)}/${event.channel} · `),
+      el("strong", delta > 0 ? "live-delta-positive" : "live-delta-negative", `${delta > 0 ? "+" : ""}${nf.format(delta)} pts`),
+      el("span", "", ` (${nf.format(event.previous)} → ${nf.format(event.balance)})`)
+    );
+    return row;
+  });
+  if (!rows.length) rows.push(el("div", "", "Nenhuma variação confirmada nesta conta."));
+  if (storageError) rows.unshift(el("div", "", "Não foi possível salvar ou carregar o histórico local."));
+  box.replaceChildren(...rows);
+}
+
 function renderLives(state, forceSync = false) {
   renderAccountSelector("lives-accounts", state, () => { livesDirty = false; livesLockUntil = 0; renderLives(state, true); });
   const lv = state.lives || {};
@@ -884,7 +973,7 @@ function renderLives(state, forceSync = false) {
     // Linha 3: Vagas + Auto-Resgate Twitch & Kick (DOM persistente p/ nunca fechar o dropdown)
     const makeSiteRuleSkeleton = (siteKey, siteName) => {
       const wrap = el("div", "auto-rule");
-      wrap.append(el("div", "auto-head", `${siteName} (2 vagas mudas s/ anúncios)`));
+      wrap.append(el("div", "auto-head", siteName));
       const g = el("div", "auto-grid");
       for (let s = 0; s < 2; s++) {
         const f = el("div", "field");
@@ -961,6 +1050,8 @@ function renderLives(state, forceSync = false) {
   }
   syncSelect(document.getElementById("lv-tw-auto"), autoEntries, cur.autoRedeemTwitch || "", allowLiveSync, forceSync);
   syncSelect(document.getElementById("lv-kk-auto"), autoEntries, cur.autoRedeemKick || "", allowLiveSync, forceSync);
+  renderLiveSlots(cur);
+  renderLiveHistory(cur, lv.pointHistoryError);
 
   // Lista de canais com saldo e pacotes de resgate em 1 clique
   const chBox = document.getElementById("lives-channels");
@@ -972,20 +1063,26 @@ function renderLives(state, forceSync = false) {
       const card = el("div", "live-chan");
       const top = el("div", "live-chan-top");
       top.append(
-        el("span", "mkt-title", `${ch.site === "twitch" ? "🟣" : "🟢"} ${ch.channel} · ${ch.slotStatus || ""}`),
+        el("span", "mkt-title", `${liveSiteName(ch.site)} · ${ch.channel}`),
         el("span", "mkt-price", ch.points != null ? `${nf.format(ch.points)} pts` : "—")
       );
       card.append(top);
+      if (ch.confirmedAt) {
+        const when = new Date(ch.confirmedAt).toLocaleString("pt-BR");
+        card.append(el("span", "mkt-sub", `Último saldo confirmado · ${when}`));
+      }
+      if (ch.error) card.append(el("span", "mkt-sub", ch.error));
 
       if (ch.rewards && ch.rewards.length) {
         const pkgRow = el("div", "pkg-row");
         const kindShort = { xp: "XP", capture: "Cap", lure: "Shiny" };
         ch.rewards.forEach(rw => {
           const hrs = /\((\d+)\s*h\)/i.exec(rw.title)?.[1] || "1";
-          const btn = el("button", "pkg-btn" + (rw.affordable ? " ready" : ""), `${kindShort[rw.kind] || rw.kind} ${hrs}h (${fmt(rw.cost)})`);
+          const canRedeem = !ch.error && rw.affordable && !rw.blocked;
+          const btn = el("button", "pkg-btn" + (canRedeem ? " ready" : ""), `${kindShort[rw.kind] || rw.kind} ${hrs}h (${fmt(rw.cost)})`);
           btn.type = "button";
-          btn.disabled = !rw.affordable || !!rw.blocked;
-          btn.title = rw.blocked ? `Indisponível: ${rw.blocked}` : `${rw.title} — Custo: ${nf.format(rw.cost)} pts`;
+          btn.disabled = !canRedeem;
+          btn.title = ch.error || (rw.blocked ? `Indisponível: ${rw.blocked}` : `${rw.title} — Custo: ${nf.format(rw.cost)} pts`);
           btn.addEventListener("click", () => {
             send({
               action: "livesRedeem",
@@ -1002,9 +1099,7 @@ function renderLives(state, forceSync = false) {
           pkgRow.append(btn);
         });
         card.append(pkgRow);
-      } else if (ch.error) {
-        card.append(el("span", "mkt-sub", ch.error));
-      } else {
+      } else if (!ch.error) {
         card.append(el("span", "mkt-sub", "Sem pacotes do PokéIdle ativos neste canal."));
       }
       list.append(card);
@@ -1013,7 +1108,7 @@ function renderLives(state, forceSync = false) {
   } else {
     chBox.append(el("p", "tip-text", cur.enabled
       ? "Faça login na Twitch/Kick nos botões acima e clique em '↻ Pontos' (lembre-se também de vincular Twitch/Kick dentro do PokéIdle)."
-      : "Marque 'Lives ativas' acima para abrir os players ocultos e acumular pontos automaticamente."));
+      : "Ative as lives para carregar os players desta conta."));
   }
 
   const logBox = document.getElementById("lives-log");

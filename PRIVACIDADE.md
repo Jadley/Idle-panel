@@ -4,6 +4,8 @@
 
 O IdlePanel usa perfis separados do WebKit no macOS e do WebView2 no Windows. O motor de navegação mantém cookies e armazenamento de sessão no perfil local. No Windows, os perfis e as preferências ficam abaixo de `%LOCALAPPDATA%\JadLabs\PainelPokeIdle`. Trate essas pastas como dados privados.
 
+A aba Lives mantém as últimas 500 variações confirmadas por perfil no arquivo local `variacoes-lives.json`. Cada entrada contém o perfil local, a plataforma, o canal, a data e os saldos anterior e atual. O arquivo fica na pasta de dados do app e não inclui credenciais.
+
 Use os próprios formulários dos serviços para entrar e sair. Uma extensão importada pode ler ou alterar páginas abrangidas pelas permissões que solicita. Revise a origem e as permissões antes de ativá-la. Revogue sessões também no serviço se suspeitar de exposição.
 
 ## Conexões externas

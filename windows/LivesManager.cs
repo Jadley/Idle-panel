@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -39,9 +40,7 @@ internal sealed class LiveChannelPointsInfo
     public string channel { get; set; } = "";
     public string channelId { get; set; } = "";
     public int? points { get; set; }
-    public bool live { get; set; }
-    public int viewers { get; set; }
-    public string slotStatus { get; set; } = "";
+    public long? confirmedAt { get; set; }
     public string error { get; set; } = "";
     public List<LiveRewardPackage> rewards { get; set; } = new List<LiveRewardPackage>();
 }
@@ -90,7 +89,7 @@ internal sealed class LivesManager : IDisposable
         if (!v) return 'none';
         v.muted = true;
         if (v.paused) v.play().catch(() => {});
-        return [v.paused ? '1' : '0', v.readyState, Math.round(v.currentTime || 0)].join(':');
+        return !v.paused && !v.ended && v.readyState >= 2 ? Math.floor(v.currentTime * 1000) : -1;
       } catch { return 'err'; }
     })()";
 
@@ -105,6 +104,7 @@ internal sealed class LivesManager : IDisposable
     private readonly Timer assignTimer = new Timer { Interval = 35000 };
     private readonly Timer pointsTimer = new Timer { Interval = 75000 };
     private readonly string logFilePath;
+    private readonly LivePointsHistory pointsHistory;
     private Appearance palette;
     private bool checkingAssign, checkingPoints, disposed;
 
@@ -114,6 +114,7 @@ internal sealed class LivesManager : IDisposable
         this.onStateChanged = onStateChanged;
         palette = new Appearance(store.Data.Theme);
         logFilePath = Path.Combine(store.Root, "resgates.log");
+        pointsHistory = new LivePointsHistory(Path.Combine(store.Root, "variacoes-lives.json"));
         if (File.Exists(logFilePath))
         {
             try
@@ -307,7 +308,13 @@ internal sealed class LivesManager : IDisposable
                 if (!opt.LivesEnabled || opt.Off || !hosts.TryGetValue(opt.ProfileSlot, out var host)) continue;
 
                 await host.EnsureInitializedAsync();
-                await host.RefreshLoginStatusAsync();
+                foreach (var site in new[] { "twitch", "kick" })
+                {
+                    var credentials = await host.GetCredentialsAsync(site);
+                    if (!IsCurrentHost(opt, host)) break;
+                    UpdatePointSession(opt.ProfileSlot, host, site, credentials.token);
+                }
+                if (!IsCurrentHost(opt, host)) continue;
 
                 var twitchAssigned = AssignSlots(twitchChannels, opt.TwitchSlotChoices, store.Data.TwitchSlotCount, "twitch");
                 var kickAssigned = AssignSlots(kickChannels, opt.KickSlotChoices, store.Data.KickSlotCount, "kick");
@@ -355,7 +362,7 @@ internal sealed class LivesManager : IDisposable
         if (accountIndex < 0 || accountIndex >= store.Data.Accounts.Length) return;
         var opt = store.Data.Accounts[accountIndex];
         if (!hosts.TryGetValue(opt.ProfileSlot, out var host)) return;
-        await ScanHostPointsAsync(opt, host);
+        await ScanHostPointsAsync(opt, host, allowAutomatic: false);
         onStateChanged?.Invoke();
     }
 
@@ -378,63 +385,117 @@ internal sealed class LivesManager : IDisposable
         finally { checkingPoints = false; }
     }
 
-    private async Task ScanHostPointsAsync(SessionOptions opt, LiveAccountHost host)
+    private async Task ScanHostPointsAsync(SessionOptions opt, LiveAccountHost host, bool allowAutomatic = true)
     {
-        await host.RefreshLoginStatusAsync();
-        var twitchCh = MergedChannels("twitch");
-        var kickCh = MergedChannels("kick");
-
-        // 1. Coleta de baú + Auto-Resgate nos canais que estão abertos nos players
-        if (host.TwitchLogged)
+        if (host.RefreshingPoints)
         {
-            foreach (var slot in host.TwitchSlots.Where(s => !string.IsNullOrEmpty(s.Channel)))
-            {
-                var res = await host.PollTwitchSlotPointsAsync(slot, store.Data.ClaimTwitchChest, opt.AutoRedeemTwitch);
-                if (res != null)
-                {
-                    if (res.TryGetValue("claimed", out var cl) && cl is bool bCl && bCl)
-                        AppendLog($"{opt.Name} · Twitch/{slot.Channel}: baú +50 pts coletado ({res["points"]} pts)");
-                    if (res.TryGetValue("redeemed", out var rd) && rd is bool bRd && bRd)
-                        AppendLog($"{opt.Name} · Twitch/{slot.Channel}: resgatou {res["title"]} (-{res["cost"]} pts)");
-                }
-            }
-            // Lê saldo/pacotes dos principais canais oficiais (no ar + vagas)
-            var toRead = twitchCh.Where(c => IsChannelLive("twitch", c) || host.TwitchSlots.Any(s => s.Channel == c)).Take(8).ToList();
-            foreach (var ch in toRead)
-            {
-                var info = await host.ReadChannelRewardsAsync("twitch", ch);
-                if (info != null)
-                {
-                    info.live = IsChannelLive("twitch", ch);
-                    info.viewers = officialTwitch.TryGetValue(ch, out var o) ? o.viewers : 0;
-                    var sl = host.TwitchSlots.FirstOrDefault(s => string.Equals(s.Channel, ch, StringComparison.OrdinalIgnoreCase));
-                    info.slotStatus = sl != null ? $"▶ Vaga {sl.Index + 1} ({sl.Reason})" : (info.live ? "No ar" : "Offline");
-                    host.PointsByChannel["twitch:" + ch] = info;
-                }
-            }
+            host.RefreshAfterRedeem |= !allowAutomatic;
+            return;
         }
 
-        if (host.KickLogged)
+        host.RefreshingPoints = true;
+        try
         {
-            foreach (var slot in host.KickSlots.Where(s => !string.IsNullOrEmpty(s.Channel)))
+            do
             {
-                var res = await host.PollKickSlotPointsAsync(slot, opt.AutoRedeemKick);
-                if (res != null && res.TryGetValue("redeemed", out var rd) && rd is bool bRd && bRd)
-                    AppendLog($"{opt.Name} · Kick/{slot.Channel}: resgatou {res["title"]} (-{res["cost"]} pts)");
+                host.RefreshAfterRedeem = false;
+                await ScanSitePointsAsync(opt, host, "twitch", allowAutomatic);
+                await ScanSitePointsAsync(opt, host, "kick", allowAutomatic);
+                pointsHistory.Save();
+                allowAutomatic = false;
             }
-            var toRead = kickCh.Take(6).ToList();
-            foreach (var ch in toRead)
-            {
-                var info = await host.ReadChannelRewardsAsync("kick", ch);
-                if (info != null)
-                {
-                    info.live = IsChannelLive("kick", ch);
-                    info.viewers = officialKick.TryGetValue(ch, out var o) ? o.viewers : 0;
-                    var sl = host.KickSlots.FirstOrDefault(s => string.Equals(s.Channel, ch, StringComparison.OrdinalIgnoreCase));
-                    info.slotStatus = sl != null ? $"▶ Vaga {sl.Index + 1} ({sl.Reason})" : (info.live ? "No ar" : "Offline");
-                    host.PointsByChannel["kick:" + ch] = info;
-                }
-            }
+            while (host.RefreshAfterRedeem && IsCurrentHost(opt, host));
+        }
+        finally { host.RefreshingPoints = false; }
+    }
+
+    private bool IsCurrentHost(SessionOptions opt, LiveAccountHost host) =>
+        !disposed && hosts.TryGetValue(opt.ProfileSlot, out var current) && current == host;
+
+    private void UpdatePointSession(int profile, LiveAccountHost host, string site, string token)
+    {
+        string session = null;
+        if (!string.IsNullOrEmpty(token))
+        {
+            using var sha = SHA256.Create();
+            session = Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(token)));
+        }
+        host.PointSessions.TryGetValue(site, out var previousSession);
+        if (previousSession != session)
+        {
+            pointsHistory.ResetSession(profile, site);
+            if (session == null) host.PointSessions.Remove(site);
+            else host.PointSessions[site] = session;
+            ClearChannelPoints(host, site);
+        }
+        if (site == "twitch") host.TwitchLogged = session != null;
+        else host.KickLogged = session != null;
+    }
+
+    private async Task ScanSitePointsAsync(SessionOptions opt, LiveAccountHost host, string site, bool allowAutomatic)
+    {
+        if (!IsCurrentHost(opt, host)) return;
+        bool twitch = site == "twitch";
+        var credentials = await host.GetCredentialsAsync(site);
+        if (!IsCurrentHost(opt, host)) return;
+        UpdatePointSession(opt.ProfileSlot, host, site, credentials.token);
+        if (string.IsNullOrEmpty(credentials.token)) return;
+
+        var slots = (twitch ? host.TwitchSlots : host.KickSlots).Where(s => !string.IsNullOrEmpty(s.Channel)).ToArray();
+        if (allowAutomatic)
+            await RunAutomaticActionsAsync(opt, host, site, slots);
+
+        var channels = slots.Select(s => s.Channel)
+            .Concat(MergedChannels(site).Where(c => !twitch || IsChannelLive(site, c)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(twitch ? 8 : 6).ToArray();
+        if (channels.Length == 0 || !IsCurrentHost(opt, host)) return;
+
+        var view = await host.PointViewAsync(site);
+        var results = new List<LiveChannelPointsInfo>();
+        foreach (var channel in channels)
+        {
+            if (!IsCurrentHost(opt, host)) return;
+            results.Add(await host.ReadChannelRewardsAsync(view, site, channel, credentials));
+        }
+        var currentCredentials = await host.GetCredentialsAsync(site);
+        if (!IsCurrentHost(opt, host)) return;
+        if (currentCredentials.token != credentials.token)
+        {
+            UpdatePointSession(opt.ProfileSlot, host, site, currentCredentials.token);
+            return;
+        }
+
+        ClearChannelPoints(host, site);
+        foreach (var info in results)
+        {
+            var balance = pointsHistory.Observe(opt.ProfileSlot, site, info.channel,
+                string.IsNullOrEmpty(info.error) ? info.points : null);
+            info.points = balance?.value;
+            info.confirmedAt = balance?.timestamp;
+            host.PointsByChannel[site + ":" + info.channel] = info;
+        }
+    }
+
+    private static void ClearChannelPoints(LiveAccountHost host, string site)
+    {
+        foreach (var key in host.PointsByChannel.Keys.Where(k => k.StartsWith(site + ":", StringComparison.Ordinal)).ToArray())
+            host.PointsByChannel.Remove(key);
+    }
+
+    private async Task RunAutomaticActionsAsync(SessionOptions opt, LiveAccountHost host, string site, PlayerSlot[] slots)
+    {
+        foreach (var slot in slots)
+        {
+            if (!IsCurrentHost(opt, host) || opt.Off || !opt.LivesEnabled) return;
+            var channel = slot.Channel;
+            var result = site == "twitch"
+                ? await host.PollTwitchSlotPointsAsync(slot, store.Data.ClaimTwitchChest, opt.AutoRedeemTwitch)
+                : await host.PollKickSlotPointsAsync(slot, opt.AutoRedeemKick);
+            if (result == null) continue;
+            if (result.TryGetValue("claimed", out var claimed) && claimed is true)
+                AppendLog($"{opt.Name} · Twitch/{channel}: coleta de baú confirmada pela Twitch");
+            if (result.TryGetValue("redeemed", out var redeemed) && redeemed is true)
+                AppendLog($"{opt.Name} · {site}/{channel}: resgatou {result["title"]} (-{result["cost"]} pts)");
         }
     }
 
@@ -448,7 +509,7 @@ internal sealed class LivesManager : IDisposable
         if (string.IsNullOrEmpty(err))
         {
             AppendLog($"{opt.Name} · {site}/{channel}: resgatou {title} (-{cost} pts)");
-            await ScanHostPointsAsync(opt, host);
+            await ScanHostPointsAsync(opt, host, allowAutomatic: false);
             onStateChanged?.Invoke();
             return "ok";
         }
@@ -479,8 +540,9 @@ internal sealed class LivesManager : IDisposable
         {
             var opt = store.Data.Accounts[i];
             hosts.TryGetValue(opt.ProfileSlot, out var host);
-            int playing = host != null ? host.PlayingCount : 0;
-            int redeemable = host != null ? host.PointsByChannel.Values.Count(c => c.rewards.Any(r => r.affordable && string.IsNullOrEmpty(r.blocked))) : 0;
+            int playing = host != null && opt.LivesEnabled && !opt.Off ? host.PlayingCount : 0;
+            int redeemable = host != null ? host.PointsByChannel.Values.Count(c =>
+                string.IsNullOrEmpty(c.error) && c.rewards.Any(r => r.affordable && string.IsNullOrEmpty(r.blocked))) : 0;
             totalPlaying += playing;
             totalRedeemable += redeemable;
 
@@ -498,9 +560,10 @@ internal sealed class LivesManager : IDisposable
                 autoRedeemKick = opt.AutoRedeemKick ?? "",
                 twitchChoices = opt.TwitchSlotChoices ?? new[] { "auto", "auto" },
                 kickChoices = opt.KickSlotChoices ?? new[] { "auto", "auto" },
-                twitchSlots = host?.TwitchSlots.Select(s => new { index = s.Index, channel = s.Channel, reason = s.Reason, playing = s.Playing }).ToArray() ?? Array.Empty<object>(),
-                kickSlots = host?.KickSlots.Select(s => new { index = s.Index, channel = s.Channel, reason = s.Reason, playing = s.Playing }).ToArray() ?? Array.Empty<object>(),
-                channels = host?.PointsByChannel.Values.OrderByDescending(c => c.rewards.Any(r => r.affordable)).ThenByDescending(c => c.points ?? -1).ToArray() ?? Array.Empty<LiveChannelPointsInfo>()
+                twitchSlots = host?.TwitchSlots.Select(s => s.SidebarState()).ToArray() ?? Array.Empty<object>(),
+                kickSlots = host?.KickSlots.Select(s => s.SidebarState()).ToArray() ?? Array.Empty<object>(),
+                channels = host?.PointsByChannel.Values.OrderByDescending(c => c.rewards.Any(r => r.affordable)).ThenByDescending(c => c.points ?? -1).ToArray() ?? Array.Empty<LiveChannelPointsInfo>(),
+                pointHistory = pointsHistory.ForProfile(opt.ProfileSlot)
             });
         }
 
@@ -511,6 +574,7 @@ internal sealed class LivesManager : IDisposable
             kickChannels = kickList.ToArray(),
             totalPlaying,
             totalRedeemable,
+            pointHistoryError = pointsHistory.SaveFailed,
             log = redeemLog.Skip(Math.Max(0, redeemLog.Count - 25)).Reverse().ToArray(),
             accounts = perAccount.ToArray()
         };
@@ -535,8 +599,23 @@ internal sealed class LivesManager : IDisposable
         public string Reason = "";
         public WebView2 View;
         public bool Playing;
+        public bool Checked;
+        public ulong? NavigationId;
+        public bool Navigating => NavigationId.HasValue;
+        public int Generation;
         public int LastVideoTime = -1;
         public int Stalls;
+
+        public object SidebarState() => new { index = Index, channel = Channel, reason = Reason, playing = Playing, @checked = Checked };
+
+        public void ResetPlayback()
+        {
+            Generation++;
+            Playing = false;
+            Checked = false;
+            LastVideoTime = -1;
+            Stalls = 0;
+        }
     }
 
     private sealed class LiveAccountHost
@@ -554,9 +633,12 @@ internal sealed class LivesManager : IDisposable
         public readonly List<PlayerSlot> TwitchSlots = new List<PlayerSlot>();
         public readonly List<PlayerSlot> KickSlots = new List<PlayerSlot>();
         public readonly Dictionary<string, LiveChannelPointsInfo> PointsByChannel = new Dictionary<string, LiveChannelPointsInfo>(StringComparer.OrdinalIgnoreCase);
-        public bool TwitchLogged { get; private set; }
-        public bool KickLogged { get; private set; }
-        public int PlayingCount => TwitchSlots.Count(s => !string.IsNullOrEmpty(s.Channel)) + KickSlots.Count(s => !string.IsNullOrEmpty(s.Channel));
+        public readonly Dictionary<string, string> PointSessions = new Dictionary<string, string>();
+        public bool RefreshingPoints;
+        public bool RefreshAfterRedeem;
+        public bool TwitchLogged { get; set; }
+        public bool KickLogged { get; set; }
+        public int PlayingCount => TwitchSlots.Concat(KickSlots).Count(s => s.Playing);
 
         public LiveAccountHost(int profileSlot, LocalStore store, Appearance palette)
         {
@@ -611,6 +693,15 @@ internal sealed class LivesManager : IDisposable
                 if (kickLoginView.CoreWebView2.Source == "about:blank")
                     kickLoginView.CoreWebView2.Navigate("https://kick.com/");
             }
+            else
+            {
+                var slots = TwitchSlots.Concat(KickSlots).ToList();
+                var selected = slots.FirstOrDefault(s => tabKey == $"{s.Site}-slot-{s.Index + 1}")
+                    ?? slots.FirstOrDefault(s => s.Playing)
+                    ?? slots.FirstOrDefault(s => !string.IsNullOrEmpty(s.Channel))
+                    ?? slots.FirstOrDefault();
+                if (selected != null) tabs.SelectedIndex = slots.IndexOf(selected) + 2;
+            }
         }
 
         public async Task EnsureInitializedAsync()
@@ -638,9 +729,27 @@ internal sealed class LivesManager : IDisposable
             kickLoginView = await CreateTabWebViewAsync("Entrar na Kick", isPlayer: false);
 
             for (int i = 0; i < 2; i++)
-                TwitchSlots.Add(new PlayerSlot { Index = i, Site = "twitch", View = await CreateTabWebViewAsync($"Twitch Vaga {i + 1}", isPlayer: true) });
+                TwitchSlots.Add(await CreatePlayerAsync("twitch", i));
             for (int i = 0; i < 2; i++)
-                KickSlots.Add(new PlayerSlot { Index = i, Site = "kick", View = await CreateTabWebViewAsync($"Kick Vaga {i + 1}", isPlayer: true) });
+                KickSlots.Add(await CreatePlayerAsync("kick", i));
+        }
+
+        private async Task<PlayerSlot> CreatePlayerAsync(string site, int index)
+        {
+            var label = site == "twitch" ? "Twitch" : "Kick";
+            var view = await CreateTabWebViewAsync($"{label} Vaga {index + 1}", isPlayer: true);
+            var slot = new PlayerSlot { Index = index, Site = site, View = view };
+            view.CoreWebView2.NavigationStarting += (_, e) =>
+            {
+                if (e.Cancel) return;
+                slot.NavigationId = e.NavigationId;
+                slot.ResetPlayback();
+            };
+            view.CoreWebView2.NavigationCompleted += (_, e) =>
+            {
+                if (slot.NavigationId == e.NavigationId) slot.NavigationId = null;
+            };
+            return slot;
         }
 
         private async Task<WebView2> CreateTabWebViewAsync(string title, bool isPlayer)
@@ -730,7 +839,7 @@ internal sealed class LivesManager : IDisposable
             catch { }
         }
 
-        private async Task<(string token, string device)> GetCredentialsAsync(string site)
+        public async Task<(string token, string device)> GetCredentialsAsync(string site)
         {
             var probeView = twitchLoginView;
             if (probeView?.CoreWebView2 == null) return (null, null);
@@ -754,14 +863,6 @@ internal sealed class LivesManager : IDisposable
             catch { return (null, null); }
         }
 
-        public async Task RefreshLoginStatusAsync()
-        {
-            var tw = await GetCredentialsAsync("twitch");
-            var kk = await GetCredentialsAsync("kick");
-            TwitchLogged = !string.IsNullOrEmpty(tw.token);
-            KickLogged = !string.IsNullOrEmpty(kk.token);
-        }
-
         public async Task AssignPlayersAsync(string site, List<(string channel, string reason)> targets)
         {
             var slots = site == "twitch" ? TwitchSlots : KickSlots;
@@ -772,8 +873,7 @@ internal sealed class LivesManager : IDisposable
                 slot.Reason = target.reason ?? "";
                 if (string.Equals(slot.Channel, target.channel ?? "", StringComparison.OrdinalIgnoreCase)) continue;
                 slot.Channel = target.channel ?? "";
-                slot.Stalls = 0;
-                slot.LastVideoTime = -1;
+                slot.ResetPlayback();
                 if (slot.View?.CoreWebView2 == null) continue;
                 string url = string.IsNullOrEmpty(slot.Channel)
                     ? "about:blank"
@@ -790,35 +890,30 @@ internal sealed class LivesManager : IDisposable
         {
             foreach (var slot in TwitchSlots.Concat(KickSlots))
             {
-                if (string.IsNullOrEmpty(slot.Channel) || slot.View?.CoreWebView2 == null)
+                if (string.IsNullOrEmpty(slot.Channel) || slot.View?.CoreWebView2 == null || slot.Navigating)
                 {
                     slot.Playing = false;
                     continue;
                 }
+                int generation = slot.Generation;
+                int currentTime = -1;
                 try
                 {
                     slot.View.CoreWebView2.IsMuted = true;
                     string raw = await slot.View.CoreWebView2.ExecuteScriptAsync(PlayWatchdogJs);
-                    string res = json.Deserialize<string>(raw) ?? "";
-                    var parts = res.Split(':');
-                    if (parts.Length == 3 && int.TryParse(parts[2], out int curTime))
-                    {
-                        bool paused = parts[0] == "1";
-                        if (!paused && curTime != slot.LastVideoTime)
-                        {
-                            slot.Playing = true;
-                            slot.Stalls = 0;
-                        }
-                        else if (++slot.Stalls >= 3)
-                        {
-                            slot.Playing = false;
-                            slot.Stalls = 0;
-                            slot.View.CoreWebView2.Reload();
-                        }
-                        slot.LastVideoTime = curTime;
-                    }
+                    if (int.TryParse(raw, out var parsed) && parsed >= 0) currentTime = parsed;
                 }
                 catch { }
+                if (generation != slot.Generation || slot.Navigating || slot.View.IsDisposed) continue;
+                slot.Checked = slot.LastVideoTime >= 0 || currentTime < 0;
+                slot.Playing = currentTime >= 0 && slot.LastVideoTime >= 0 && currentTime > slot.LastVideoTime;
+                slot.LastVideoTime = currentTime;
+                slot.Stalls = slot.Playing ? 0 : slot.Stalls + 1;
+                if (slot.Stalls >= 3)
+                {
+                    slot.ResetPlayback();
+                    slot.View.CoreWebView2?.Reload();
+                }
             }
         }
 
@@ -960,11 +1055,42 @@ internal sealed class LivesManager : IDisposable
             return slots.FirstOrDefault(s => !string.IsNullOrEmpty(s.Channel))?.View ?? slots.FirstOrDefault()?.View;
         }
 
-        public async Task<LiveChannelPointsInfo> ReadChannelRewardsAsync(string site, string channel)
+        public async Task<WebView2> PointViewAsync(string site)
         {
-            var (token, device) = await GetCredentialsAsync(site);
-            var hostView = HostPageForSite(site);
-            if (string.IsNullOrEmpty(token) || hostView?.CoreWebView2 == null) return null;
+            bool twitch = site == "twitch";
+            var login = twitch ? twitchLoginView : kickLoginView;
+            var slots = twitch ? TwitchSlots : KickSlots;
+            var hosts = twitch
+                ? new[] { "twitch.tv", "www.twitch.tv", "player.twitch.tv" }
+                : new[] { "kick.com", "www.kick.com", "player.kick.com" };
+            bool Ready(WebView2 view) => view != null && !view.IsDisposed &&
+                Uri.TryCreate(view.CoreWebView2?.Source, UriKind.Absolute, out var url) &&
+                url.Scheme == Uri.UriSchemeHttps && hosts.Contains(url.Host, StringComparer.OrdinalIgnoreCase);
+
+            if (login != null && !login.IsDisposed && login.CoreWebView2 != null)
+            {
+                if (Ready(login)) return login;
+                if (login.CoreWebView2.Source == "about:blank")
+                    login.CoreWebView2.Navigate(twitch ? "https://www.twitch.tv/login" : "https://kick.com/");
+                for (int i = 0; i < 20 && !login.IsDisposed; i++)
+                {
+                    await Task.Delay(200);
+                    if (Ready(login)) return login;
+                }
+            }
+            return slots.FirstOrDefault(s => !s.Navigating && !string.IsNullOrEmpty(s.Channel) && Ready(s.View))?.View;
+        }
+
+        public async Task<LiveChannelPointsInfo> ReadChannelRewardsAsync(WebView2 view, string site, string channel,
+            (string token, string device) credentials)
+        {
+            var (token, device) = credentials;
+            var info = new LiveChannelPointsInfo { site = site, channel = channel };
+            if (view?.CoreWebView2 == null)
+            {
+                info.error = "Página da plataforma indisponível";
+                return info;
+            }
 
             string args = json.Serialize(new
             {
@@ -978,11 +1104,12 @@ internal sealed class LivesManager : IDisposable
 
             string script = site == "twitch"
                 ? $@"(async a => {{
+                    if (location.protocol !== 'https:' || !['www.twitch.tv', 'twitch.tv', 'player.twitch.tv'].includes(location.hostname)) return '';
                     const base = {{ 'Client-Id': a.clientId, Authorization: 'OAuth ' + a.token, 'Content-Type': 'text/plain;charset=UTF-8', ...(a.device ? {{ 'X-Device-Id': a.device }} : {{}}) }};
                     let integrity = null;
                     const gql = async (query, variables) => {{
                       for (let i = 0; i < 2; i++) {{
-                        const r = await fetch(a.api + '/gql', {{ method: 'POST', cache: 'no-cache', headers: integrity ? {{ ...base, 'Client-Integrity': integrity }} : base, body: JSON.stringify({{ query, variables }}) }});
+                        const r = await fetch(a.api + '/gql', {{ method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(8000), headers: integrity ? {{ ...base, 'Client-Integrity': integrity }} : base, body: JSON.stringify({{ query, variables }}) }});
                         if (!r.ok) return {{ failed: 'HTTP ' + r.status }};
                         const j = await r.json();
                         const ch = !!j?.extensions?.challenge || (j?.errors || []).some(e => e?.extensions?.code === 'IntegrityCheckFailed');
@@ -1008,13 +1135,14 @@ internal sealed class LivesManager : IDisposable
                         id: r.id, title: r.title || '', prompt: r.prompt || '', cost: r.cost,
                         blocked: r.isPaused ? 'pausado' : !r.isInStock ? 'esgotado' : r.cooldownExpiresAt ? 'cooldown' : ''
                       }}));
-                      return JSON.stringify({{ channelId: u.id, points: typeof pts === 'number' ? pts : null, rewards: pick(all) }});
+                      return JSON.stringify({{ channelId: u.id, points: Number.isSafeInteger(pts) && pts >= 0 ? pts : null, rewards: pick(all) }});
                     }} catch (e) {{ return JSON.stringify({{ error: String(e) }}); }}
                   }})({args})"
                 : $@"(async a => {{
+                    if (location.protocol !== 'https:' || !['kick.com', 'www.kick.com', 'player.kick.com'].includes(location.hostname)) return '';
                     const head = {{ Accept: 'application/json', 'x-app-platform': 'web', Authorization: 'Bearer ' + a.token }};
                     const ch = a.api + '/api/v2/channels/' + encodeURIComponent(a.channel);
-                    const get = async u => {{ try {{ const r = await fetch(u, {{ cache: 'no-cache', credentials: 'include', headers: head }}); return r.ok ? await r.json().catch(() => null) : null; }} catch {{ return null; }} }};
+                    const get = async u => {{ try {{ const r = await fetch(u, {{ cache: 'no-store', credentials: 'include', headers: head, signal: AbortSignal.timeout(8000) }}); return r.ok ? await r.json().catch(() => null) : null; }} catch {{ return null; }} }};
                     const kinds = ['xp', 'capture', 'lure'];
                     const pick = all => a.words.flatMap((w, idx) => {{
                       const rx = new RegExp(w, 'i');
@@ -1022,27 +1150,28 @@ internal sealed class LivesManager : IDisposable
                     }});
                     try {{
                       const [pts, rws] = await Promise.all([get(ch + '/points'), get(ch + '/rewards')]);
-                      const p = pts?.data?.points;
-                      const all = (rws?.data || []).filter(r => r.is_enabled).map(r => ({{
+                      const raw = pts?.data?.points ?? pts?.points;
+                      const p = typeof raw === 'string' && /^[0-9]+$/.test(raw) ? Number(raw) : raw;
+                      const rewards = rws?.data ?? rws;
+                      const all = (Array.isArray(rewards) ? rewards : []).filter(r => r.is_enabled !== false).map(r => ({{
                         id: String(r.id), title: r.title || '', prompt: '', about: r.description || '', cost: r.cost,
                         blocked: r.is_paused ? 'pausado' : ''
                       }}));
-                      return JSON.stringify({{ channelId: a.channel, points: typeof p === 'number' ? p : null, rewards: pick(all) }});
+                      return JSON.stringify({{ channelId: a.channel, points: Number.isSafeInteger(p) && p >= 0 ? p : null, rewards: pick(all) }});
                     }} catch (e) {{ return JSON.stringify({{ error: String(e) }}); }}
                   }})({args})";
 
-            var res = await EvalAsyncJsonInView(hostView, script);
-            if (res == null) return null;
-
-            var info = new LiveChannelPointsInfo
+            var res = await EvalAsyncJsonInView(view, script);
+            if (res == null)
             {
-                site = site,
-                channel = channel,
-                channelId = res.TryGetValue("channelId", out var cid) ? Convert.ToString(cid) : "",
-                error = res.TryGetValue("error", out var er) ? Convert.ToString(er) : ""
-            };
-            if (res.TryGetValue("points", out var pVal) && pVal != null)
-                info.points = Convert.ToInt32(pVal);
+                info.error = "Consulta de saldo indisponível";
+                return info;
+            }
+            info.channelId = res.TryGetValue("channelId", out var cid) ? Convert.ToString(cid) : "";
+            if (res.TryGetValue("points", out var pVal) && pVal is int amount && amount >= 0)
+                info.points = amount;
+            else
+                info.error = site == "twitch" ? "A Twitch não retornou um saldo" : "A Kick não retornou um saldo";
 
             if (res.TryGetValue("rewards", out var rwObj) && rwObj is System.Collections.IEnumerable rwList)
             {
@@ -1050,7 +1179,8 @@ internal sealed class LivesManager : IDisposable
                 {
                     if (item is Dictionary<string, object> r)
                     {
-                        int cost = r.TryGetValue("cost", out var cVal) && cVal != null ? Convert.ToInt32(cVal) : 0;
+                        if (!r.TryGetValue("cost", out var cVal) || !int.TryParse(Convert.ToString(cVal), out int cost) || cost < 0)
+                            continue;
                         string blk = r.TryGetValue("blocked", out var bVal) && bVal != null ? Convert.ToString(bVal) : "";
                         info.rewards.Add(new LiveRewardPackage
                         {

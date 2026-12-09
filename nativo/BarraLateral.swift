@@ -397,7 +397,7 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
             Task { await lives?.syncAccounts() }
         case "livesRefreshPoints":
             if let side = intVal(data["side"]), accounts.indices.contains(side) {
-                Task { await lives?.refreshAccountPoints(side: side) }
+                Task { await lives?.refreshAccountPoints(side: side, allowAutoRedeem: false) }
             }
         case "livesRedeem":
             guard let side = intVal(data["side"]), accounts.indices.contains(side),

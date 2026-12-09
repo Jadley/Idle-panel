@@ -168,6 +168,8 @@ final class AccountPane: NSView, WKNavigationDelegate, WKUIDelegate {
       };
       addEventListener('click', e => {
         if (!window.__ipEchoEnabled || !e.isTrusted || !(e.target instanceof Element)) return;
+        // Fichas abertas a partir de mensagens pertencem à sessão de origem.
+        if (e.target.closest('#chat-msgs, #chat-fixada')) return;
         const el = e.target.closest(clickableSel) || e.target;
         if (isSensitiveTarget(el)) return;
         const txt = textOf(el);
@@ -930,7 +932,7 @@ final class AccountPane: NSView, WKNavigationDelegate, WKUIDelegate {
             if (same.length === 1) el = same[0];
           } catch {}
         }
-        if (!el) return false;
+        if (!el || el.closest('#chat-msgs, #chat-fixada')) return false;
         const dlg = el.closest?.('dialog, [role=dialog], .modal, [class*=modal], [id*=modal]');
         if (dlg && BLOCKED.test((dlg.innerText || '').slice(0, 600))) return false;
         for (let cur = el; cur && cur !== document.body; cur = cur.parentElement) {
