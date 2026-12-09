@@ -45,7 +45,7 @@ def main():
             product = staging / "IdlePanel-Windows-x64-Setup.exe"
             flag = "/" if os.name == "nt" else "-"
             defines = {"VERSION": version, "PAYLOAD": payload, "OUTPUT": product,
-                       "ICON": ROOT / "windows/Painel.ico"}
+                       "ICON": ROOT / "windows/Painel.ico", "SEP": os.sep}
             makensis = shutil.which("makensis")
             if not makensis and os.name == "nt":
                 for cand in [

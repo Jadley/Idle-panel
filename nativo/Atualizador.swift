@@ -152,7 +152,7 @@ final class AutoUpdater {
                 let alert = NSAlert()
                 alert.messageText = "IdlePanel atualizado"
                 alert.informativeText = "Você já está na versão mais recente do GitHub (v\(currentVersion))."
-                if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+                if let window { _ = await alert.beginSheetModal(for: window) } else { alert.runModal() }
                 return
             }
         }
@@ -249,7 +249,7 @@ final class AutoUpdater {
             let alert = NSAlert()
             alert.messageText = "Falha na atualização"
             alert.informativeText = error.localizedDescription
-            if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+            if let window { _ = await alert.beginSheetModal(for: window) } else { alert.runModal() }
         }
     }
 }

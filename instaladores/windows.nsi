@@ -46,19 +46,23 @@ Function un.onInit
   !insertmacro CheckRunning
 FunctionEnd
 
+!ifndef SEP
+  !define SEP "\"
+!endif
+
 Section
   SetOutPath "$INSTDIR"
-  File "${PAYLOAD}/IdlePanel.exe"
-  File "${PAYLOAD}/IdlePanel.exe.config"
-  File "${PAYLOAD}/Microsoft.Web.WebView2.Core.dll"
-  File "${PAYLOAD}/Microsoft.Web.WebView2.WinForms.dll"
+  File "${PAYLOAD}${SEP}IdlePanel.exe"
+  File "${PAYLOAD}${SEP}IdlePanel.exe.config"
+  File "${PAYLOAD}${SEP}Microsoft.Web.WebView2.Core.dll"
+  File "${PAYLOAD}${SEP}Microsoft.Web.WebView2.WinForms.dll"
   SetOutPath "$INSTDIR\runtimes\win-x64\native"
-  File "${PAYLOAD}/runtimes/win-x64/native/WebView2Loader.dll"
+  File "${PAYLOAD}${SEP}runtimes${SEP}win-x64${SEP}native${SEP}WebView2Loader.dll"
   SetOutPath "$INSTDIR\Licencas"
-  File "${PAYLOAD}/Licencas/WebView2.txt"
+  File "${PAYLOAD}${SEP}Licencas${SEP}WebView2.txt"
   SetOutPath "$INSTDIR\Extensoes"
-  File "${PAYLOAD}/Extensoes/Hunt-for-PokeIdle-1.0.20.zip"
-  File "${PAYLOAD}/Extensoes/Auto-Hunt-for-PokeIdle-1.1.1.zip"
+  File "${PAYLOAD}${SEP}Extensoes${SEP}Hunt-for-PokeIdle-1.0.20.zip"
+  File "${PAYLOAD}${SEP}Extensoes${SEP}Auto-Hunt-for-PokeIdle-1.1.1.zip"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Desinstalar.exe"
   CreateShortcut "$SMPROGRAMS\IdlePanel.lnk" "$INSTDIR\IdlePanel.exe"

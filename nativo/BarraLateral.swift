@@ -417,7 +417,7 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
                     let alert = NSAlert()
                     alert.messageText = "Resgate de Pontos"
                     alert.informativeText = res
-                    alert.beginSheetModal(for: window)
+                    _ = await alert.beginSheetModal(for: window)
                 }
             }
         case "import":
