@@ -27,7 +27,7 @@ internal sealed class ExtensionCatalog
     public static bool IsHuntFamily(Addon a) =>
         a != null && (a.Digest == HuntDigest || a.Digest == AutoHuntDigest ||
                       string.Equals(a.Name, "/hunt for PokeIdle", StringComparison.OrdinalIgnoreCase) ||
-                      string.Equals(a.Name, "Auto Hunt for PokeIdle", StringComparison.OrdinalIgnoreCase));
+                      string.Equals(a.Name, AutoHuntCompatibility.Name, StringComparison.OrdinalIgnoreCase));
 
     public void SetEnabled(Addon target, bool enabled)
     {
@@ -202,11 +202,20 @@ internal sealed class ExtensionCatalog
                     var extension = installed.FirstOrDefault(e => e.Id == id);
                     if (!item.Removing)
                     {
-                        if (extension == null && item.Enabled)
+                        if (item.Enabled)
                         {
-                            extension = await profile.AddBrowserExtensionAsync(Folder(item.Key));
-                            item.ProfileIds[index] = extension.Id;
-                            store.Save();
+                            string folder = Folder(item.Key);
+                            int mask = 1 << index;
+                            bool adapted = item.Name == AutoHuntCompatibility.Name && AutoHuntCompatibility.Prepare(folder);
+                            bool needsRefresh = adapted && (item.AutoHuntPatchedProfiles & mask) == 0;
+                            if (extension == null || needsRefresh)
+                            {
+                                // O WebView2 reinstala a extensão no mesmo perfil ao receber o mesmo caminho.
+                                extension = await profile.AddBrowserExtensionAsync(folder);
+                                item.ProfileIds[index] = extension.Id;
+                                if (adapted) item.AutoHuntPatchedProfiles |= mask;
+                                store.Save();
+                            }
                         }
                         if (extension != null && extension.IsEnabled != item.Enabled)
                             await extension.EnableAsync(item.Enabled);
