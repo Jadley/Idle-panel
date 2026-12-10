@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net.NetworkInformation;
 using System.Reflection;
+using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -115,6 +116,21 @@ internal sealed class AccountTelemetry
 internal sealed class AccountPane : UserControl
 {
     private const string GameUrl = "https://pokeidle.io/app";
+    private const string OrrePolyfillMjs =
+        "export const ORRE_MIN = 13000;\n" +
+        "export const ORRE_MAX = 14000;\n" +
+        "export const nacionalDeOrre = (pokeId) => (pokeId >= ORRE_MIN && pokeId < ORRE_MAX ? pokeId - ORRE_MIN : null);\n" +
+        "export function herdarGolpesOrre(lista) {\n" +
+        "  const porId = new Map((lista || []).map((c) => [c.pokeId, c]));\n" +
+        "  for (const esp of (lista || [])) {\n" +
+        "    const baseId = nacionalDeOrre(esp?.pokeId ?? -1);\n" +
+        "    if (baseId == null) continue;\n" +
+        "    const base = porId.get(baseId);\n" +
+        "    if (Array.isArray(base?.attacks) && (!Array.isArray(esp.attacks) || !esp.attacks.length)) {\n" +
+        "      esp.attacks = base.attacks.map((a) => ({ ...a }));\n" +
+        "    }\n" +
+        "  }\n" +
+        "}\n";
     private static readonly string Probe = LoadProbe();
     private static readonly string TelemetryProbeBody = LoadTelemetryProbeBody();
     private static readonly string StartupHookJs = LoadStartupHookJs();
@@ -231,6 +247,32 @@ internal sealed class AccountPane : UserControl
     private static string LoadStartupHookJs() => @"(() => {
   if (window.top !== window || window.__ipSocketHook) return;
   window.__ipSocketHook = true;
+
+  // 0. Compatibilidade com extensões (ex.: Auto Hunt) após remoção de /shared/herdar-golpes-orre.mjs no servidor
+  try {
+    const orreSrc = 'export const ORRE_MIN=13000,ORRE_MAX=14000;export const nacionalDeOrre=id=>id>=13000&&id<14000?id-13000:null;export function herdarGolpesOrre(l){const m=new Map((l||[]).map(c=>[c.pokeId,c]));for(const e of(l||[])){const b=nacionalDeOrre(e?.pokeId??-1);if(b==null)continue;const o=m.get(b);if(Array.isArray(o?.attacks)&&(!Array.isArray(e.attacks)||!e.attacks.length))e.attacks=o.attacks.map(a=>({...a}));}}';
+    const orreUrl = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(orreSrc);
+    const ensureOrreImportMap = () => {
+      const host = document.head || document.documentElement;
+      if (!host) return false;
+      if (document.getElementById('__ip-orre-map') || document.querySelector('script[type=importmap]')) return true;
+      const s = document.createElement('script');
+      s.id = '__ip-orre-map';
+      s.type = 'importmap';
+      s.textContent = JSON.stringify({
+        imports: {
+          'https://pokeidle.io/shared/herdar-golpes-orre.mjs': orreUrl,
+          '/shared/herdar-golpes-orre.mjs': orreUrl
+        }
+      });
+      host.prepend(s);
+      return true;
+    };
+    if (!ensureOrreImportMap()) {
+      const mo = new MutationObserver(() => { if (ensureOrreImportMap()) mo.disconnect(); });
+      mo.observe(document, { childList: true, subtree: true });
+    }
+  } catch {}
 
   // 1. Page Visibility sempre ativa em segundo plano + rAF fallback
   try {
@@ -1141,6 +1183,16 @@ internal sealed class AccountPane : UserControl
                 core.Settings.IsWebMessageEnabled = false;
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(StartupHookJs);
                 core.NewWindowRequested += (_, e) => OpenPopupWindow(e);
+                core.AddWebResourceRequestedFilter("https://pokeidle.io/shared/herdar-golpes-orre.mjs*", CoreWebView2WebResourceContext.All);
+                core.WebResourceRequested += (_, e) =>
+                {
+                    if (e.Request.Uri.StartsWith("https://pokeidle.io/shared/herdar-golpes-orre.mjs", StringComparison.OrdinalIgnoreCase) && environment != null)
+                    {
+                        var bytes = Encoding.UTF8.GetBytes(OrrePolyfillMjs);
+                        e.Response = environment.CreateWebResourceResponse(new MemoryStream(bytes), 200, "OK",
+                            "Content-Type: application/javascript; charset=utf-8\r\nAccess-Control-Allow-Origin: https://pokeidle.io");
+                    }
+                };
 
                 bool gameNavigation = true;
                 core.NavigationStarting += (_, e) =>

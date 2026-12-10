@@ -35,6 +35,32 @@ final class AccountPane: NSView, WKNavigationDelegate, WKUIDelegate {
       if (window.top !== window || window.__ipSocketHook) return;
       window.__ipSocketHook = true;
 
+      // 0. Compatibilidade com extensões (ex.: Auto Hunt) após remoção de /shared/herdar-golpes-orre.mjs no servidor
+      try {
+        const orreSrc = 'export const ORRE_MIN=13000,ORRE_MAX=14000;export const nacionalDeOrre=id=>id>=13000&&id<14000?id-13000:null;export function herdarGolpesOrre(l){const m=new Map((l||[]).map(c=>[c.pokeId,c]));for(const e of(l||[])){const b=nacionalDeOrre(e?.pokeId??-1);if(b==null)continue;const o=m.get(b);if(Array.isArray(o?.attacks)&&(!Array.isArray(e.attacks)||!e.attacks.length))e.attacks=o.attacks.map(a=>({...a}));}}';
+        const orreUrl = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(orreSrc);
+        const ensureOrreImportMap = () => {
+          const host = document.head || document.documentElement;
+          if (!host) return false;
+          if (document.getElementById('__ip-orre-map') || document.querySelector('script[type=importmap]')) return true;
+          const s = document.createElement('script');
+          s.id = '__ip-orre-map';
+          s.type = 'importmap';
+          s.textContent = JSON.stringify({
+            imports: {
+              'https://pokeidle.io/shared/herdar-golpes-orre.mjs': orreUrl,
+              '/shared/herdar-golpes-orre.mjs': orreUrl
+            }
+          });
+          host.prepend(s);
+          return true;
+        };
+        if (!ensureOrreImportMap()) {
+          const mo = new MutationObserver(() => { if (ensureOrreImportMap()) mo.disconnect(); });
+          mo.observe(document, { childList: true, subtree: true });
+        }
+      } catch {}
+
       // 1. Page Visibility sempre ativa em segundo plano + rAF fallback
       try {
         const proto = Document.prototype;
