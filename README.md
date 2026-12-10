@@ -17,12 +17,12 @@
 
 ## Baixar
 
-| Plataforma | Requisitos | Estável 0.8.0 | Beta 0.8.3 |
+| Plataforma | Requisitos | Estável 0.8.0 | Beta 0.8.4 |
 | :--- | :--- | :--- | :--- |
 | **macOS** | Apple Silicon (M1 ou posterior), macOS 14+ | [Baixar DMG estável][mac-estavel] | [Baixar DMG beta][mac-beta] |
 | **Windows** | Windows 10 ou 11 x64, .NET Framework 4.8 e WebView2 | [Baixar EXE estável][windows-estavel] | [Baixar EXE beta][windows-beta] |
 
-As páginas das versões trazem as notas e o arquivo `SHA256SUMS.txt`. [Estável 0.8.0][release-estavel] · [Beta 0.8.3][release-beta]
+As páginas das versões trazem as notas e o arquivo `SHA256SUMS.txt`. [Estável 0.8.0][release-estavel] · [Beta 0.8.4][release-beta]
 
 <details>
 <summary><strong>Instalar no Mac</strong></summary>
@@ -126,6 +126,6 @@ O código próprio é licenciado sob [MIT](LICENSE). Consulte os [avisos de terc
 [mac-estavel]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.0/IdlePanel-macOS-Apple-Silicon.dmg
 [windows-estavel]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.0/IdlePanel-Windows-x64-Setup.exe
 [release-estavel]: https://github.com/Jadley/Idle-panel/releases/tag/v0.8.0
-[mac-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.3/IdlePanel-macOS-Apple-Silicon.dmg
-[windows-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.3/IdlePanel-Windows-x64-Setup.exe
-[release-beta]: https://github.com/Jadley/Idle-panel/releases/tag/v0.8.3
+[mac-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.4/IdlePanel-macOS-Apple-Silicon.dmg
+[windows-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.4/IdlePanel-Windows-x64-Setup.exe
+[release-beta]: https://github.com/Jadley/Idle-panel/releases/tag/v0.8.4

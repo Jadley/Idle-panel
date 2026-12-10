@@ -103,7 +103,8 @@ internal sealed class LivesManager : IDisposable
     private readonly Dictionary<int, LiveAccountHost> hosts = new Dictionary<int, LiveAccountHost>();
     private readonly Dictionary<string, OfficialStreamerInfo> officialTwitch = new Dictionary<string, OfficialStreamerInfo>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, OfficialStreamerInfo> officialKick = new Dictionary<string, OfficialStreamerInfo>(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, bool> probedTwitchLive = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (bool? live, DateTime at)> liveCache =
+        new Dictionary<string, (bool?, DateTime)>(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> redeemLog = new List<string>();
     private readonly Timer assignTimer = new Timer { Interval = 35000 };
     private readonly Timer pointsTimer = new Timer { Interval = 75000 };
@@ -188,7 +189,7 @@ internal sealed class LivesManager : IDisposable
                 activeLiveSlots.Add(opt.ProfileSlot);
                 if (!hosts.TryGetValue(opt.ProfileSlot, out var host))
                 {
-                    host = new LiveAccountHost(opt.ProfileSlot, store, palette);
+                    host = new LiveAccountHost(opt, store, palette);
                     hosts[opt.ProfileSlot] = host;
                     await host.EnsureInitializedAsync();
                 }
@@ -247,53 +248,96 @@ internal sealed class LivesManager : IDisposable
         return s.TrimStart('@').Trim().ToLowerInvariant();
     }
 
-    private bool IsChannelLive(string site, string channel)
+    private bool? ChannelLiveStatus(string site, string channel)
     {
-        if (site == "twitch")
-        {
-            if (officialTwitch.TryGetValue(channel, out var o)) return o.live && o.active;
-            if (probedTwitchLive.TryGetValue(channel, out bool live)) return live;
-            return true; // Na dúvida, considera no ar para não perder pontos
-        }
-        if (officialKick.TryGetValue(channel, out var ko)) return ko.live && ko.active;
-        return true;
+        var official = site == "twitch" ? officialTwitch : officialKick;
+        if (official.TryGetValue(channel, out var status)) return status.live;
+        return liveCache.TryGetValue(site + ":" + channel, out var cached) && DateTime.UtcNow - cached.at < TimeSpan.FromSeconds(55)
+            ? cached.live : null;
     }
 
-    private async Task ProbeTwitchLiveAsync(List<string> channels)
+    private bool IsChannelLive(string site, string channel) => ChannelLiveStatus(site, channel) != false;
+
+    private string[] ChannelsDueForProbe(string site, List<string> channels)
     {
-        if (channels.Count == 0) return;
-        await Task.Run(() =>
+        var official = site == "twitch" ? officialTwitch : officialKick;
+        var cutoff = DateTime.UtcNow.AddSeconds(-55);
+        return channels.Where(channel => !official.ContainsKey(channel) &&
+            (!liveCache.TryGetValue(site + ":" + channel, out var cached) || cached.at <= cutoff)).ToArray();
+    }
+
+    private async Task ProbeTwitchLiveAsync(List<string> candidates)
+    {
+        var channels = ChannelsDueForProbe("twitch", candidates);
+        if (channels.Length == 0) return;
+        var found = await Task.Run(() =>
         {
+            var statuses = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                string body = json.Serialize(new
+                var serializer = new JavaScriptSerializer();
+                string body = serializer.Serialize(new
                 {
                     query = "query($l:[String!]){users(logins:$l){login stream{id}}}",
                     variables = new { l = channels.ToArray() }
                 });
-                using var wc = new WebClient { Encoding = Encoding.UTF8 };
-                wc.Headers[HttpRequestHeader.ContentType] = "application/json; charset=utf-8";
-                wc.Headers["Client-Id"] = TwitchClientId;
-                string resp = wc.UploadString("https://gql.twitch.tv/gql", body);
-                var parsed = json.Deserialize<Dictionary<string, object>>(resp);
+                var request = WebRequest.CreateHttp("https://gql.twitch.tv/gql");
+                request.Timeout = 6000;
+                request.ReadWriteTimeout = 6000;
+                request.Method = "POST";
+                request.ContentType = "application/json; charset=utf-8";
+                request.Headers["Client-Id"] = TwitchClientId;
+                byte[] payload = Encoding.UTF8.GetBytes(body);
+                using (var stream = request.GetRequestStream()) stream.Write(payload, 0, payload.Length);
+                using var response = request.GetResponse();
+                using var reader = new StreamReader(response.GetResponseStream());
+                var parsed = serializer.Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
                 if (parsed != null && parsed.TryGetValue("data", out var dObj) && dObj is Dictionary<string, object> data &&
                     data.TryGetValue("users", out var uObj) && uObj is System.Collections.IEnumerable users)
                 {
-                    var found = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
                     foreach (var item in users)
                     {
-                        if (item is Dictionary<string, object> u && u.TryGetValue("login", out var lObj) && lObj is string login)
-                        {
-                            bool live = u.TryGetValue("stream", out var st) && st != null;
-                            found[login.ToLowerInvariant()] = live;
-                        }
+                        if (item is Dictionary<string, object> user && user.TryGetValue("login", out var value) &&
+                            value is string login && user.TryGetValue("stream", out var stream))
+                            statuses[login] = stream != null;
                     }
-                    foreach (var c in channels)
-                        probedTwitchLive[c] = found.TryGetValue(c, out bool lv) && lv;
                 }
             }
             catch { }
+            return statuses;
         });
+        foreach (string channel in channels)
+            liveCache["twitch:" + channel] = (found.TryGetValue(channel, out bool live) ? (bool?)live : null, DateTime.UtcNow);
+    }
+
+    private async Task ProbeKickLiveAsync(List<string> candidates)
+    {
+        var channels = ChannelsDueForProbe("kick", candidates);
+        var results = await Task.WhenAll(channels.Select(channel => Task.Run(() =>
+        {
+            bool? live = null;
+            try
+            {
+                var request = WebRequest.CreateHttp("https://kick.com/api/v2/channels/" + Uri.EscapeDataString(channel));
+                request.Timeout = 6000;
+                request.ReadWriteTimeout = 6000;
+                using var response = request.GetResponse();
+                using var reader = new StreamReader(response.GetResponseStream());
+                var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+                if (data != null && data.TryGetValue("livestream", out var stream))
+                {
+                    if (stream == null) live = false;
+                    else if (stream is Dictionary<string, object> metadata &&
+                        metadata.TryGetValue("is_live", out var value) && value is bool active) live = active;
+                }
+                if (!live.HasValue && data != null && data.TryGetValue("is_live", out var flag) && flag is bool status)
+                    live = status;
+            }
+            catch { }
+            return (channel, live);
+        })));
+        foreach (var result in results)
+            liveCache["kick:" + result.channel] = (result.live, DateTime.UtcNow);
     }
 
     private async Task RunAssignmentAsync()
@@ -304,7 +348,7 @@ internal sealed class LivesManager : IDisposable
         {
             var twitchChannels = MergedChannels("twitch");
             var kickChannels = MergedChannels("kick");
-            if (officialTwitch.Count == 0) await ProbeTwitchLiveAsync(twitchChannels);
+            await Task.WhenAll(ProbeTwitchLiveAsync(twitchChannels), ProbeKickLiveAsync(kickChannels));
 
             int activeCount = Math.Max(1, Math.Min(Preferences.MaxAccounts, store.Data.ScreenCount));
             for (int i = 0; i < activeCount; i++)
@@ -321,13 +365,11 @@ internal sealed class LivesManager : IDisposable
                 }
                 if (!IsCurrentHost(opt, host)) continue;
 
-                var twitchAssigned = SelectLiveSlots(twitchChannels, opt.TwitchSlotChoices, store.Data.TwitchSlotCount,
-                    host.TwitchSlots.Select(slot => slot.Channel).ToArray(), channel => IsChannelLive("twitch", channel));
-                var kickAssigned = SelectLiveSlots(kickChannels, opt.KickSlotChoices, store.Data.KickSlotCount,
-                    host.KickSlots.Select(slot => slot.Channel).ToArray(), channel => IsChannelLive("kick", channel));
+                var twitchAssigned = PickSlotTargets(host, "twitch", twitchChannels, opt.TwitchSlotChoices, store.Data.TwitchSlotCount);
+                var kickAssigned = PickSlotTargets(host, "kick", kickChannels, opt.KickSlotChoices, store.Data.KickSlotCount);
 
-                await host.AssignPlayersAsync("twitch", twitchAssigned);
-                await host.AssignPlayersAsync("kick", kickAssigned);
+                host.AssignPlayers("twitch", twitchAssigned);
+                host.AssignPlayers("kick", kickAssigned);
             }
             onStateChanged?.Invoke();
         }
@@ -347,43 +389,61 @@ internal sealed class LivesManager : IDisposable
         finally { checkingPlayback = false; }
     }
 
-    internal static List<(string channel, string reason)> SelectLiveSlots(List<string> channels, string[] choices,
-        int slotCount, string[] current, Func<string, bool> isLive)
+    private List<(string channel, string reason)> PickSlotTargets(LiveAccountHost host, string site, List<string> channels,
+        string[] settings, int slotCount)
     {
         int count = Math.Max(1, Math.Min(2, slotCount));
-        var result = new List<(string channel, string reason)>(new (string, string)[count]);
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        string Choice(int slot) => choices != null && slot < choices.Length && !string.IsNullOrWhiteSpace(choices[slot])
-            ? choices[slot].Trim().ToLowerInvariant() : "auto";
-        string Reason(string choice) => choice == "auto" ? "auto" : "cobrindo " + choice;
+        var choices = Enumerable.Range(0, count).Select(i => ChoiceAt(settings, i)).ToArray();
+        var slots = site == "kick" ? host.KickSlots : host.TwitchSlots;
+        double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        var retained = slots.Take(count).Select((slot, index) =>
+        {
+            string choice = choices[index];
+            bool manualTargetAvailable = channels.Contains(choice) && ChannelLiveStatus(site, choice) == true &&
+                !slots.Any(existing => existing.Channel == choice);
+            return slot.Continuity.RetainedChannel(slot.Channel, choice, ChannelLiveStatus(site, slot.Channel),
+                slot.Playing, manualTargetAvailable, now);
+        }).ToArray();
+        return SelectLiveSlots(channels, choices, retained, channel => IsChannelLive(site, channel), host.RememberedPlayer(site));
+    }
 
+    private static string ChoiceAt(string[] choices, int slot) =>
+        choices != null && slot < choices.Length && !string.IsNullOrWhiteSpace(choices[slot])
+            ? choices[slot].Trim().ToLowerInvariant() : "auto";
+
+    internal static List<(string channel, string reason)> SelectLiveSlots(List<string> channels, string[] choices,
+        string[] retained, Func<string, bool> isLive, LiveViewerSelection.Player preferred = null)
+    {
+        int count = choices.Length;
+        var assigned = new string[count];
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Reserve(string channel, int slot)
+        {
+            if (choices[slot] != "off" && string.IsNullOrEmpty(assigned[slot]) &&
+                !string.IsNullOrEmpty(channel) && used.Add(channel)) assigned[slot] = channel;
+        }
+        for (int s = 0; s < count && s < retained.Length; s++) Reserve(retained[s], s);
         for (int s = 0; s < count; s++)
         {
-            string choice = Choice(s);
-            if (choice != "auto" && choice != "off" && isLive(choice) && used.Add(choice))
-                result[s] = (choice, "fixado");
+            string choice = choices[s];
+            if (choice != "auto" && choice != "off" && isLive(choice)) Reserve(choice, s);
         }
-        for (int s = 0; s < count && s < current.Length; s++)
-        {
-            string choice = Choice(s);
-            string channel = current[s];
-            if (choice != "off" && string.IsNullOrEmpty(result[s].channel) &&
-                channels.Contains(channel) && isLive(channel) && used.Add(channel))
-                result[s] = (channel, Reason(choice));
-        }
+        if (preferred != null && preferred.Index >= 0 && preferred.Index < count &&
+            channels.Contains(preferred.Channel) && isLive(preferred.Channel))
+            Reserve(preferred.Channel, preferred.Index);
         for (int s = 0; s < count; s++)
+            if (choices[s] != "off" && string.IsNullOrEmpty(assigned[s]))
+                Reserve(channels.FirstOrDefault(c => isLive(c) && !used.Contains(c)), s);
+
+        return assigned.Select((channel, slot) =>
         {
-            if (!string.IsNullOrEmpty(result[s].channel)) continue;
-            string choice = Choice(s);
-            if (choice == "off") continue;
-            string pick = channels.FirstOrDefault(c => isLive(c) && !used.Contains(c));
-            if (!string.IsNullOrEmpty(pick))
-            {
-                used.Add(pick);
-                result[s] = (pick, Reason(choice));
-            }
-        }
-        return result;
+            string choice = choices[slot];
+            if (choice == "off") return ("", "desligada");
+            if (string.IsNullOrEmpty(channel)) return ("", "nenhum ao vivo");
+            if (choice == channel) return (channel, "fixado");
+            return (channel, choice == "auto" ? "auto" : "cobrindo " + choice);
+        }).ToList();
     }
 
     public async Task RefreshAccountPointsAsync(int accountIndex)
@@ -634,6 +694,7 @@ internal sealed class LivesManager : IDisposable
         public int Generation;
         public double LastVideoTime = -1;
         public long? StalledSince;
+        public readonly LiveContinuity Continuity = new LiveContinuity();
 
         public object SidebarState() => new { index = Index, channel = Channel, reason = Reason, playing = Playing, @checked = Checked };
 
@@ -654,11 +715,15 @@ internal sealed class LivesManager : IDisposable
         private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
         private readonly Form window;
         private readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
+        private readonly TabControl twitchTabs = new TabControl { Dock = DockStyle.Fill };
+        private readonly TabControl kickTabs = new TabControl { Dock = DockStyle.Fill };
+        private readonly LiveViewerSelection selection;
         private WebView2 twitchLoginView;
         private WebView2 kickLoginView;
         private CoreWebView2Environment env;
         public CoreWebView2Environment Environment => env;
-        private bool initialized, allowClose;
+        private Task initializing;
+        private bool viewsReady, updatingTabs, allowClose;
 
         public readonly List<PlayerSlot> TwitchSlots = new List<PlayerSlot>();
         public readonly List<PlayerSlot> KickSlots = new List<PlayerSlot>();
@@ -670,9 +735,10 @@ internal sealed class LivesManager : IDisposable
         public bool KickLogged { get; set; }
         public int PlayingCount => TwitchSlots.Concat(KickSlots).Count(s => s.Playing);
 
-        public LiveAccountHost(int profileSlot, LocalStore store, Appearance palette)
+        public LiveAccountHost(SessionOptions options, LocalStore store, Appearance palette)
         {
-            this.profileSlot = profileSlot;
+            profileSlot = options.ProfileSlot;
+            selection = options.LiveView ??= new LiveViewerSelection();
             this.store = store;
             window = new Form
             {
@@ -682,7 +748,20 @@ internal sealed class LivesManager : IDisposable
                 ShowInTaskbar = false
             };
             window.Controls.Add(tabs);
-            tabs.SelectedIndexChanged += (_, __) => UpdateLoginMuted();
+            var twitchPage = new TabPage("Twitch");
+            twitchPage.Controls.Add(twitchTabs);
+            var kickPage = new TabPage("Kick");
+            kickPage.Controls.Add(kickTabs);
+            tabs.TabPages.AddRange(new[] { twitchPage, kickPage });
+            tabs.AccessibleName = "Provedor da live";
+            twitchTabs.AccessibleName = "Players da Twitch";
+            kickTabs.AccessibleName = "Players da Kick";
+            tabs.SelectedIndexChanged += (_, __) =>
+            {
+                if (viewsReady && !updatingTabs) SelectLiveView(SelectedSite);
+            };
+            twitchTabs.SelectedIndexChanged += (_, __) => PlayerTabChanged("twitch");
+            kickTabs.SelectedIndexChanged += (_, __) => PlayerTabChanged("kick");
             window.VisibleChanged += (_, __) => UpdateLoginMuted();
             window.Resize += (_, __) => UpdateLoginMuted();
             window.FormClosing += (_, e) =>
@@ -700,8 +779,8 @@ internal sealed class LivesManager : IDisposable
         private void UpdateLoginMuted()
         {
             bool visible = window.Visible && window.WindowState != FormWindowState.Minimized;
-            SetLoginMuted(twitchLoginView, !visible || tabs.SelectedIndex != 0);
-            SetLoginMuted(kickLoginView, !visible || tabs.SelectedIndex != 1);
+            SetLoginMuted(twitchLoginView, !visible || SelectedSite != "twitch" || twitchTabs.SelectedIndex != 0);
+            SetLoginMuted(kickLoginView, !visible || SelectedSite != "kick" || kickTabs.SelectedIndex != 0);
         }
 
         private static void SetLoginMuted(WebView2 view, bool muted)
@@ -721,40 +800,70 @@ internal sealed class LivesManager : IDisposable
 
         public void Reveal(string tabKey = null)
         {
+            switch (tabKey)
+            {
+                case "twitch-login": SelectLiveView("twitch", 0); break;
+                case "kick-login": SelectLiveView("kick", 0); break;
+                case "twitch-slot-1": SelectLiveView("twitch", 1); break;
+                case "twitch-slot-2": SelectLiveView("twitch", 2); break;
+                case "kick-slot-1": SelectLiveView("kick", 1); break;
+                case "kick-slot-2": SelectLiveView("kick", 2); break;
+                default: SelectLiveView(selection.Site == "kick" ? "kick" : "twitch"); break;
+            }
             window.ShowInTaskbar = true;
             if (!window.Visible) window.Show();
             if (window.WindowState == FormWindowState.Minimized) window.WindowState = FormWindowState.Normal;
             window.Activate();
             window.BringToFront();
-
-            if (tabKey == "twitch-login" && twitchLoginView?.CoreWebView2 != null)
-            {
-                tabs.SelectedIndex = 0;
-                if (twitchLoginView.CoreWebView2.Source == "about:blank")
-                    twitchLoginView.CoreWebView2.Navigate("https://www.twitch.tv/login");
-            }
-            else if (tabKey == "kick-login" && kickLoginView?.CoreWebView2 != null)
-            {
-                tabs.SelectedIndex = 1;
-                if (kickLoginView.CoreWebView2.Source == "about:blank")
-                    kickLoginView.CoreWebView2.Navigate("https://kick.com/");
-            }
-            else
-            {
-                var slots = TwitchSlots.Concat(KickSlots).ToList();
-                var selected = slots.FirstOrDefault(s => tabKey == $"{s.Site}-slot-{s.Index + 1}")
-                    ?? slots.FirstOrDefault(s => s.Playing)
-                    ?? slots.FirstOrDefault(s => !string.IsNullOrEmpty(s.Channel))
-                    ?? slots.FirstOrDefault();
-                if (selected != null) tabs.SelectedIndex = slots.IndexOf(selected) + 2;
-            }
         }
 
-        public async Task EnsureInitializedAsync()
-        {
-            if (initialized) return;
-            initialized = true;
+        private string SelectedSite => tabs.SelectedIndex == 1 ? "kick" : "twitch";
+        private TabControl SiteTabs(string site) => site == "kick" ? kickTabs : twitchTabs;
+        private List<PlayerSlot> SiteSlots(string site) => site == "kick" ? KickSlots : TwitchSlots;
+        public LiveViewerSelection.Player RememberedPlayer(string site) => selection.ForSite(site);
 
+        private void SelectLiveView(string site, int? page = null)
+        {
+            var playerTabs = SiteTabs(site);
+            int index = page ?? (RememberedPlayer(site).ResolveIndex(SiteSlots(site).Select(slot => slot.Channel).ToArray()) + 1);
+            if (index < 0 || index >= playerTabs.TabPages.Count) return;
+            updatingTabs = true;
+            try
+            {
+                tabs.SelectedIndex = site == "kick" ? 1 : 0;
+                playerTabs.SelectedIndex = index;
+            }
+            finally { updatingTabs = false; }
+            PlayerTabChanged(site);
+        }
+
+        private void PlayerTabChanged(string site)
+        {
+            if (!viewsReady || updatingTabs || SelectedSite != site) return;
+            int index = SiteTabs(site).SelectedIndex - 1;
+            var slots = SiteSlots(site);
+            if (index >= 0 && index < slots.Count) RememberLiveView(site, slots[index]);
+            if (index == -1)
+            {
+                var core = (site == "kick" ? kickLoginView : twitchLoginView)?.CoreWebView2;
+                if (core != null && (string.IsNullOrEmpty(core.Source) || core.Source == "about:blank"))
+                    core.Navigate(site == "kick" ? "https://kick.com/" : "https://www.twitch.tv/login");
+            }
+            UpdateLoginMuted();
+        }
+
+        private void RememberLiveView(string site, PlayerSlot slot)
+        {
+            if (!selection.Remember(site, slot.Index, slot.Channel)) return;
+            try { store.Save(); }
+            catch (IOException) { Trace.TraceWarning("Não foi possível salvar a aba de lives."); }
+            catch (UnauthorizedAccessException) { Trace.TraceWarning("Não foi possível salvar a aba de lives."); }
+        }
+
+        public Task EnsureInitializedAsync() => initializing ??= InitializeViewsAsync();
+
+        private async Task InitializeViewsAsync()
+        {
             if (!window.IsHandleCreated)
             {
                 window.Opacity = 0;
@@ -771,20 +880,20 @@ internal sealed class LivesManager : IDisposable
             string folder = Path.Combine(store.Root, "Perfis", "Conta-" + profileSlot);
             env = await CoreWebView2Environment.CreateAsync(null, folder, options);
 
-            twitchLoginView = await CreateTabWebViewAsync("Entrar na Twitch", isPlayer: false);
-            kickLoginView = await CreateTabWebViewAsync("Entrar na Kick", isPlayer: false);
-            UpdateLoginMuted();
+            twitchLoginView = await CreateTabWebViewAsync("twitch", "Entrar", isPlayer: false);
+            kickLoginView = await CreateTabWebViewAsync("kick", "Entrar", isPlayer: false);
 
             for (int i = 0; i < 2; i++)
                 TwitchSlots.Add(await CreatePlayerAsync("twitch", i));
             for (int i = 0; i < 2; i++)
                 KickSlots.Add(await CreatePlayerAsync("kick", i));
+            viewsReady = true;
+            UpdateLoginMuted();
         }
 
         private async Task<PlayerSlot> CreatePlayerAsync(string site, int index)
         {
-            var label = site == "twitch" ? "Twitch" : "Kick";
-            var view = await CreateTabWebViewAsync($"{label} Vaga {index + 1}", isPlayer: true);
+            var view = await CreateTabWebViewAsync(site, $"Vaga {index + 1}", isPlayer: true);
             var slot = new PlayerSlot { Index = index, Site = site, View = view };
             view.CoreWebView2.NavigationStarting += (_, e) =>
             {
@@ -799,12 +908,12 @@ internal sealed class LivesManager : IDisposable
             return slot;
         }
 
-        private async Task<WebView2> CreateTabWebViewAsync(string title, bool isPlayer)
+        private async Task<WebView2> CreateTabWebViewAsync(string site, string title, bool isPlayer)
         {
             var page = new TabPage(title);
             var view = new WebView2 { Dock = DockStyle.Fill };
             page.Controls.Add(view);
-            tabs.TabPages.Add(page);
+            SiteTabs(site).TabPages.Add(page);
             await view.EnsureCoreWebView2Async(env);
             var core = view.CoreWebView2;
             core.IsMuted = true;
@@ -910,9 +1019,10 @@ internal sealed class LivesManager : IDisposable
             catch { return (null, null); }
         }
 
-        public async Task AssignPlayersAsync(string site, List<(string channel, string reason)> targets)
+        public void AssignPlayers(string site, List<(string channel, string reason)> targets)
         {
-            var slots = site == "twitch" ? TwitchSlots : KickSlots;
+            var slots = SiteSlots(site);
+            var playerTabs = SiteTabs(site);
             for (int i = 0; i < slots.Count; i++)
             {
                 var slot = slots[i];
@@ -920,7 +1030,9 @@ internal sealed class LivesManager : IDisposable
                 slot.Reason = target.reason ?? "";
                 if (string.Equals(slot.Channel, target.channel ?? "", StringComparison.OrdinalIgnoreCase)) continue;
                 slot.Channel = target.channel ?? "";
+                slot.Continuity.ChannelChanged();
                 slot.ResetPlayback();
+                playerTabs.TabPages[i + 1].Text = string.IsNullOrEmpty(slot.Channel) ? $"Vaga {i + 1}" : slot.Channel;
                 if (slot.View?.CoreWebView2 == null) continue;
                 string url = string.IsNullOrEmpty(slot.Channel)
                     ? "about:blank"
@@ -930,7 +1042,10 @@ internal sealed class LivesManager : IDisposable
                 slot.View.CoreWebView2.IsMuted = true;
                 slot.View.CoreWebView2.Navigate(url);
             }
-            await Task.CompletedTask;
+            int selected = playerTabs.SelectedIndex - 1;
+            if (window.Visible && window.WindowState != FormWindowState.Minimized && SelectedSite == site &&
+                selected >= 0 && selected < slots.Count && !string.IsNullOrEmpty(slots[selected].Channel))
+                RememberLiveView(site, slots[selected]);
         }
 
         public async Task WatchdogStepAsync()

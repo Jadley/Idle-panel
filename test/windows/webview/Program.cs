@@ -24,6 +24,7 @@ internal static class Program
         {
             VerifyLiveSlots();
             var store = new LocalStore(root);
+            VerifyLiveView(store);
             new ExtensionCatalog(store).Import(Path.GetFullPath(args[0]), _ => true, true);
             TestWindow(store, true);
             TestWindow(new LocalStore(root), false);
@@ -47,15 +48,53 @@ internal static class Program
         var channels = new List<string> { "dois", "um" };
         var current = new[] { "um", "dois" };
         var choices = new[] { "auto", "auto" };
-        var reordered = LivesManager.SelectLiveSlots(channels, choices, 2, current, _ => true);
+        var reordered = LivesManager.SelectLiveSlots(channels, choices, current, _ => true);
         if (!reordered.Select(slot => slot.channel).SequenceEqual(current))
             throw new Exception("A ordem do catálogo trocou as lives em reprodução.");
-        var ended = LivesManager.SelectLiveSlots(channels, choices, 2, current, channel => channel == "dois");
+        var ended = LivesManager.SelectLiveSlots(channels, choices, new[] { "", "dois" }, channel => channel == "dois");
         if (!string.IsNullOrEmpty(ended[0].channel) || ended[1].channel != "dois")
             throw new Exception("Encerrar uma live interrompeu outra vaga.");
-        var fixedSlots = LivesManager.SelectLiveSlots(channels, new[] { "dois", "off" }, 2, current, _ => true);
+        var fixedSlots = LivesManager.SelectLiveSlots(channels, new[] { "dois", "off" }, new[] { "", "um" }, _ => true);
         if (fixedSlots[0].channel != "dois" || !string.IsNullOrEmpty(fixedSlots[1].channel))
             throw new Exception("O canal fixado ou a vaga desligada foi ignorado.");
+
+        var continuity = new LiveContinuity();
+        string Pick(bool? status, bool playing, double now)
+        {
+            string keep = continuity.RetainedChannel("um", "um", status, playing, false, now);
+            return LivesManager.SelectLiveSlots(channels, new[] { "um", "off" }, new[] { keep },
+                channel => channel == "dois" || status == true)[0].channel;
+        }
+        if (Pick(true, false, 0) != "um" || Pick(false, false, 20) != "um" || Pick(true, false, 40) != "um")
+            throw new Exception("Um sinal isolado trocou a live fixada.");
+        if (Pick(false, false, 60) != "um" || Pick(false, true, 125) != "um")
+            throw new Exception("O catálogo interrompeu um vídeo que avançava.");
+        if (Pick(false, false, 150) != "um" || Pick(null, false, 215) != "um" ||
+            Pick(false, false, 250) != "um" || Pick(false, false, 310) != "dois")
+            throw new Exception("A vaga não distinguiu falha de consulta de fim confirmado.");
+        var covered = LivesManager.SelectLiveSlots(channels, new[] { "um", "off" }, new[] { "dois" }, _ => true);
+        if (covered[0].channel != "dois")
+            throw new Exception("O retorno do fixado interrompeu o reserva.");
+        if (continuity.RetainedChannel("um", "dois", true, true, true, 330) != "")
+            throw new Exception("A troca manual não liberou a vaga.");
+        var restored = LivesManager.SelectLiveSlots(new List<string> { "um", "dois", "tres" }, choices, Array.Empty<string>(),
+            _ => true, new LiveViewerSelection.Player { Index = 1, Channel = "tres" });
+        if (!restored.Select(slot => slot.channel).SequenceEqual(new[] { "um", "tres" }))
+            throw new Exception("A vaga livre ignorou a última live aberta.");
+    }
+
+    static void VerifyLiveView(LocalStore store)
+    {
+        store.Data.Accounts[0].LiveView.Remember("twitch", 1, "um");
+        store.Data.Accounts[0].LiveView.Remember("kick", 0, "dois");
+        store.Data.Accounts[1].LiveView.Remember("twitch", 0, "tres");
+        store.Save();
+        var reloaded = new LocalStore(store.Root).Data.Accounts;
+        var saved = reloaded[0].LiveView;
+        if (saved.Site != "kick" || saved.ForSite("kick").Channel != "dois" ||
+            saved.ForSite("twitch").ResolveIndex(new[] { "um", "novo" }) != 0 ||
+            reloaded[1].LiveView.ForSite("twitch").Channel != "tres")
+            throw new Exception("A última live por conta e provedor não foi restaurada.");
     }
 
     static void TestWindow(LocalStore store, bool seed)
