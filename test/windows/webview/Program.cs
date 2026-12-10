@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -21,6 +22,7 @@ internal static class Program
         string root = Path.Combine(Path.GetTempPath(), "pokeidle-teste-" + Guid.NewGuid().ToString("N"));
         try
         {
+            VerifyLiveSlots();
             var store = new LocalStore(root);
             new ExtensionCatalog(store).Import(Path.GetFullPath(args[0]), _ => true, true);
             TestWindow(store, true);
@@ -38,6 +40,22 @@ internal static class Program
                 catch (UnauthorizedAccessException) { System.Threading.Thread.Sleep(200); }
             }
         }
+    }
+
+    static void VerifyLiveSlots()
+    {
+        var channels = new List<string> { "dois", "um" };
+        var current = new[] { "um", "dois" };
+        var choices = new[] { "auto", "auto" };
+        var reordered = LivesManager.SelectLiveSlots(channels, choices, 2, current, _ => true);
+        if (!reordered.Select(slot => slot.channel).SequenceEqual(current))
+            throw new Exception("A ordem do catálogo trocou as lives em reprodução.");
+        var ended = LivesManager.SelectLiveSlots(channels, choices, 2, current, channel => channel == "dois");
+        if (!string.IsNullOrEmpty(ended[0].channel) || ended[1].channel != "dois")
+            throw new Exception("Encerrar uma live interrompeu outra vaga.");
+        var fixedSlots = LivesManager.SelectLiveSlots(channels, new[] { "dois", "off" }, 2, current, _ => true);
+        if (fixedSlots[0].channel != "dois" || !string.IsNullOrEmpty(fixedSlots[1].channel))
+            throw new Exception("O canal fixado ou a vaga desligada foi ignorado.");
     }
 
     static void TestWindow(LocalStore store, bool seed)
@@ -85,6 +103,8 @@ internal static class Program
                 }
                 if (seed)
                 {
+                    await WaitSidebar(form, "document.querySelector('#hot-box')?.childElementCount > 0 && document.querySelector('#sessions').childElementCount === 0");
+                    await WaitSidebar(form, "(() => { document.querySelector('[data-tab=\"config\"]').click(); return !document.querySelector('#pane-config').hidden; })()");
                     var picker = form.Controls.OfType<ToolStrip>().Single().Items.OfType<ToolStripDropDownButton>().Single();
                     var modes = picker.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
                     foreach (var mode in new[] { "light", "system", "dark" })

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -85,12 +87,14 @@ internal sealed class LivesManager : IDisposable
     private const string PlayWatchdogJs = @"(() => {
       try {
         document.querySelector('[data-a-target=""player-overlay-mature-accept""], [data-a-target=""content-classification-gate-overlay-start-watching-button""]')?.click();
-        const v = document.querySelector('video');
-        if (!v) return 'none';
+        const videos = Array.from(document.querySelectorAll('video'));
+        const v = videos.find(video => !video.paused && !video.ended && video.readyState >= 2)
+               || videos.find(video => !video.ended && video.readyState >= 2);
+        if (!v) return -1;
         v.muted = true;
         if (v.paused) v.play().catch(() => {});
-        return !v.paused && !v.ended && v.readyState >= 2 ? Math.floor(v.currentTime * 1000) : -1;
-      } catch { return 'err'; }
+        return !v.paused && !v.ended ? v.currentTime : -1;
+      } catch { return -1; }
     })()";
 
     private readonly LocalStore store;
@@ -106,7 +110,8 @@ internal sealed class LivesManager : IDisposable
     private readonly string logFilePath;
     private readonly LivePointsHistory pointsHistory;
     private Appearance palette;
-    private bool checkingAssign, checkingPoints, disposed;
+    private bool checkingAssign, checkingPlayback, checkingPoints, disposed;
+    internal IEnumerable<CoreWebView2Environment> BrowserEnvironments => hosts.Values.Select(host => host.Environment);
 
     public LivesManager(LocalStore store, Action onStateChanged)
     {
@@ -124,7 +129,7 @@ internal sealed class LivesManager : IDisposable
             }
             catch { }
         }
-        assignTimer.Tick += async (_, __) => await RunAssignAndWatchdogAsync();
+        assignTimer.Tick += async (_, __) => await Task.WhenAll(RunWatchdogAsync(), RunAssignmentAsync());
         pointsTimer.Tick += async (_, __) => await RunPointsCycleAsync();
     }
 
@@ -166,7 +171,7 @@ internal sealed class LivesManager : IDisposable
                 officialKick[key] = new OfficialStreamerInfo { channel = key, name = s.name ?? key, live = s.live, active = s.active, viewers = s.viewers };
             }
         }
-        if (changed) _ = RunAssignAndWatchdogAsync();
+        if (changed) _ = RunAssignmentAsync();
     }
 
     public async Task SyncAccountsAsync()
@@ -197,7 +202,7 @@ internal sealed class LivesManager : IDisposable
             hosts.Remove(slot);
         }
 
-        await RunAssignAndWatchdogAsync();
+        await RunAssignmentAsync();
         onStateChanged?.Invoke();
     }
 
@@ -291,7 +296,7 @@ internal sealed class LivesManager : IDisposable
         });
     }
 
-    private async Task RunAssignAndWatchdogAsync()
+    private async Task RunAssignmentAsync()
     {
         if (checkingAssign || disposed || hosts.Count == 0) return;
         checkingAssign = true;
@@ -316,12 +321,13 @@ internal sealed class LivesManager : IDisposable
                 }
                 if (!IsCurrentHost(opt, host)) continue;
 
-                var twitchAssigned = AssignSlots(twitchChannels, opt.TwitchSlotChoices, store.Data.TwitchSlotCount, "twitch");
-                var kickAssigned = AssignSlots(kickChannels, opt.KickSlotChoices, store.Data.KickSlotCount, "kick");
+                var twitchAssigned = SelectLiveSlots(twitchChannels, opt.TwitchSlotChoices, store.Data.TwitchSlotCount,
+                    host.TwitchSlots.Select(slot => slot.Channel).ToArray(), channel => IsChannelLive("twitch", channel));
+                var kickAssigned = SelectLiveSlots(kickChannels, opt.KickSlotChoices, store.Data.KickSlotCount,
+                    host.KickSlots.Select(slot => slot.Channel).ToArray(), channel => IsChannelLive("kick", channel));
 
                 await host.AssignPlayersAsync("twitch", twitchAssigned);
                 await host.AssignPlayersAsync("kick", kickAssigned);
-                await host.WatchdogStepAsync();
             }
             onStateChanged?.Invoke();
         }
@@ -329,29 +335,52 @@ internal sealed class LivesManager : IDisposable
         finally { checkingAssign = false; }
     }
 
-    private List<(string channel, string reason)> AssignSlots(List<string> channels, string[] choices, int slotCount, string site)
+    private async Task RunWatchdogAsync()
+    {
+        if (checkingPlayback || disposed || hosts.Count == 0) return;
+        checkingPlayback = true;
+        try
+        {
+            await Task.WhenAll(hosts.Values.Select(host => host.WatchdogStepAsync()).ToArray());
+            if (!disposed) onStateChanged?.Invoke();
+        }
+        finally { checkingPlayback = false; }
+    }
+
+    internal static List<(string channel, string reason)> SelectLiveSlots(List<string> channels, string[] choices,
+        int slotCount, string[] current, Func<string, bool> isLive)
     {
         int count = Math.Max(1, Math.Min(2, slotCount));
         var result = new List<(string channel, string reason)>(new (string, string)[count]);
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string Choice(int slot) => choices != null && slot < choices.Length && !string.IsNullOrWhiteSpace(choices[slot])
+            ? choices[slot].Trim().ToLowerInvariant() : "auto";
+        string Reason(string choice) => choice == "auto" ? "auto" : "cobrindo " + choice;
 
         for (int s = 0; s < count; s++)
         {
-            string choice = (choices != null && s < choices.Length && !string.IsNullOrWhiteSpace(choices[s])) ? choices[s].Trim().ToLowerInvariant() : "auto";
-            if (choice != "auto" && choice != "off" && IsChannelLive(site, choice) && used.Add(choice))
+            string choice = Choice(s);
+            if (choice != "auto" && choice != "off" && isLive(choice) && used.Add(choice))
                 result[s] = (choice, "fixado");
+        }
+        for (int s = 0; s < count && s < current.Length; s++)
+        {
+            string choice = Choice(s);
+            string channel = current[s];
+            if (choice != "off" && string.IsNullOrEmpty(result[s].channel) &&
+                channels.Contains(channel) && isLive(channel) && used.Add(channel))
+                result[s] = (channel, Reason(choice));
         }
         for (int s = 0; s < count; s++)
         {
             if (!string.IsNullOrEmpty(result[s].channel)) continue;
-            string choice = (choices != null && s < choices.Length && !string.IsNullOrWhiteSpace(choices[s])) ? choices[s].Trim().ToLowerInvariant() : "auto";
+            string choice = Choice(s);
             if (choice == "off") continue;
-            string pick = channels.FirstOrDefault(c => IsChannelLive(site, c) && !used.Contains(c))
-                          ?? channels.FirstOrDefault(c => !used.Contains(c));
+            string pick = channels.FirstOrDefault(c => isLive(c) && !used.Contains(c));
             if (!string.IsNullOrEmpty(pick))
             {
                 used.Add(pick);
-                result[s] = (pick, choice == "auto" ? "auto" : ("cobrindo " + choice));
+                result[s] = (pick, Reason(choice));
             }
         }
         return result;
@@ -603,8 +632,8 @@ internal sealed class LivesManager : IDisposable
         public ulong? NavigationId;
         public bool Navigating => NavigationId.HasValue;
         public int Generation;
-        public int LastVideoTime = -1;
-        public int Stalls;
+        public double LastVideoTime = -1;
+        public long? StalledSince;
 
         public object SidebarState() => new { index = Index, channel = Channel, reason = Reason, playing = Playing, @checked = Checked };
 
@@ -614,7 +643,7 @@ internal sealed class LivesManager : IDisposable
             Playing = false;
             Checked = false;
             LastVideoTime = -1;
-            Stalls = 0;
+            StalledSince = null;
         }
     }
 
@@ -628,6 +657,7 @@ internal sealed class LivesManager : IDisposable
         private WebView2 twitchLoginView;
         private WebView2 kickLoginView;
         private CoreWebView2Environment env;
+        public CoreWebView2Environment Environment => env;
         private bool initialized, allowClose;
 
         public readonly List<PlayerSlot> TwitchSlots = new List<PlayerSlot>();
@@ -652,6 +682,9 @@ internal sealed class LivesManager : IDisposable
                 ShowInTaskbar = false
             };
             window.Controls.Add(tabs);
+            tabs.SelectedIndexChanged += (_, __) => UpdateLoginMuted();
+            window.VisibleChanged += (_, __) => UpdateLoginMuted();
+            window.Resize += (_, __) => UpdateLoginMuted();
             window.FormClosing += (_, e) =>
             {
                 if (!allowClose && e.CloseReason == CloseReason.UserClosing)
@@ -662,6 +695,19 @@ internal sealed class LivesManager : IDisposable
                 }
             };
             ApplyAppearance(palette);
+        }
+
+        private void UpdateLoginMuted()
+        {
+            bool visible = window.Visible && window.WindowState != FormWindowState.Minimized;
+            SetLoginMuted(twitchLoginView, !visible || tabs.SelectedIndex != 0);
+            SetLoginMuted(kickLoginView, !visible || tabs.SelectedIndex != 1);
+        }
+
+        private static void SetLoginMuted(WebView2 view, bool muted)
+        {
+            if (view == null || view.IsDisposed || view.CoreWebView2 == null) return;
+            if (view.CoreWebView2.IsMuted != muted) view.CoreWebView2.IsMuted = muted;
         }
 
         public void UpdateTitle(string accountName) => window.Text = $"Lives (Twitch & Kick) · {accountName} (fecha no X para continuar oculto)";
@@ -727,6 +773,7 @@ internal sealed class LivesManager : IDisposable
 
             twitchLoginView = await CreateTabWebViewAsync("Entrar na Twitch", isPlayer: false);
             kickLoginView = await CreateTabWebViewAsync("Entrar na Kick", isPlayer: false);
+            UpdateLoginMuted();
 
             for (int i = 0; i < 2; i++)
                 TwitchSlots.Add(await CreatePlayerAsync("twitch", i));
@@ -760,13 +807,13 @@ internal sealed class LivesManager : IDisposable
             tabs.TabPages.Add(page);
             await view.EnsureCoreWebView2Async(env);
             var core = view.CoreWebView2;
+            core.IsMuted = true;
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.IsWebMessageEnabled = false;
             await HideWebViewBrandAsync(core);
 
             if (isPlayer)
             {
-                core.IsMuted = true;
                 core.NewWindowRequested += (_, e) => e.Handled = true;
                 core.NavigationStarting += (_, e) =>
                 {
@@ -890,29 +937,33 @@ internal sealed class LivesManager : IDisposable
         {
             foreach (var slot in TwitchSlots.Concat(KickSlots))
             {
-                if (string.IsNullOrEmpty(slot.Channel) || slot.View?.CoreWebView2 == null || slot.Navigating)
+                if (string.IsNullOrEmpty(slot.Channel) || slot.View == null || slot.View.IsDisposed ||
+                    slot.View.CoreWebView2 == null || slot.Navigating)
                 {
                     slot.Playing = false;
                     continue;
                 }
                 int generation = slot.Generation;
-                int currentTime = -1;
+                double currentTime = -1;
                 try
                 {
                     slot.View.CoreWebView2.IsMuted = true;
                     string raw = await slot.View.CoreWebView2.ExecuteScriptAsync(PlayWatchdogJs);
-                    if (int.TryParse(raw, out var parsed) && parsed >= 0) currentTime = parsed;
+                    if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
+                        parsed >= 0 && !double.IsInfinity(parsed)) currentTime = parsed;
                 }
                 catch { }
                 if (generation != slot.Generation || slot.Navigating || slot.View.IsDisposed) continue;
                 slot.Checked = slot.LastVideoTime >= 0 || currentTime < 0;
-                slot.Playing = currentTime >= 0 && slot.LastVideoTime >= 0 && currentTime > slot.LastVideoTime;
+                slot.Playing = currentTime >= 0 && slot.LastVideoTime >= 0 && currentTime != slot.LastVideoTime;
                 slot.LastVideoTime = currentTime;
-                slot.Stalls = slot.Playing ? 0 : slot.Stalls + 1;
-                if (slot.Stalls >= 3)
+                long now = Stopwatch.GetTimestamp();
+                slot.StalledSince = slot.Playing ? (long?)null : slot.StalledSince ?? now;
+                if (slot.StalledSince.HasValue && (now - slot.StalledSince.Value) / (double)Stopwatch.Frequency >= 90)
                 {
                     slot.ResetPlayback();
-                    slot.View.CoreWebView2?.Reload();
+                    try { slot.View.CoreWebView2?.Reload(); }
+                    catch (InvalidOperationException) { }
                 }
             }
         }

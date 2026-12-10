@@ -81,11 +81,13 @@ final class GamePanel: NSObject, NSWindowDelegate {
             return SessionSettings(name: "Conta \(index + 1)", profileSlot: index + 1)
         }
         var usedSlots = Set<Int>()
+        var repairedProfiles = false
         for i in loadedSettings.indices {
             let s = loadedSettings[i].profileSlot
             if s < 1 || s > stores.count || usedSlots.contains(s) {
                 let free = (1...stores.count).first(where: { !usedSlots.contains($0) }) ?? (i + 1)
                 loadedSettings[i].profileSlot = free
+                repairedProfiles = true
             }
             usedSlots.insert(loadedSettings[i].profileSlot)
         }
@@ -105,6 +107,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
         }
         accounts = builtAccounts
         sidebar = Sidebar(accounts: builtAccounts, extensions: library, defaults: defaults)
+        if repairedProfiles { sidebar.persistAllSettings() }
         sidebar.screenCount = screenCount
         sidebar.layoutMode = layoutMode
         sidebar.stackedTwo = stackedTwo
@@ -346,6 +349,11 @@ final class GamePanel: NSObject, NSWindowDelegate {
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        sidebar.refresh()
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        sidebar.refresh()
     }
 
     @objc private func reloadAllActive() {
@@ -516,8 +524,6 @@ final class GamePanel: NSObject, NSWindowDelegate {
     func toggleAccountPower(_ side: Int) {
         guard accounts.indices.contains(side) else { return }
         accounts[side].setOff(!accounts[side].settings.off)
-        sidebar.persistAllSettings()
-        sidebar.refresh()
         Task { await lives.syncAccounts() }
     }
 
@@ -683,6 +689,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
     private func showSidebar(_ show: Bool) {
         sidebarLeading.constant = show ? 0 : -Self.sidebarWidth
         sidebar.isHidden = !show
+        if show { sidebar.refresh() }
     }
 
     @objc func toggleSidebar() {
@@ -711,6 +718,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
             return event
         }
         window.makeKeyAndOrderFront(nil)
+        sidebar.refresh()
         Task {
             await extensions?.restore()
             for pane in accounts.prefix(screenCount) { pane.startIfNeeded() }

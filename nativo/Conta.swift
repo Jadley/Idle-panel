@@ -555,28 +555,38 @@ final class AccountPane: NSView, WKNavigationDelegate, WKUIDelegate {
           }
 
           if (mk.items) {
-            const catMk = w?.mercado?.catalogo || [];
-            const nameMap = {};
-            const catMap = {};
-            for (const ci of catMk) { nameMap[ci.id] = ci.nome || ci.name; catMap[ci.id] = ci.categoria || ''; }
-            for (const ni of (w?.itensNossos || mk.ours || [])) { if (!nameMap[ni.id]) nameMap[ni.id] = ni.nome || ni.name; }
-            const allItems = [];
-            for (const [idStr, info] of Object.entries(mk.items)) {
-              const id = Number(idStr);
-              if (!info || !info.anuncios) continue;
-              const minG = Number(info.minGold) || 0;
-              const medG = Number(mk.medias?.[id]?.gold?.media) || 0;
-              const vend7d = Number(mk.medias?.[id]?.gold?.unidades) || 0;
-              const disc = (minG > 0 && medG > minG) ? Math.round(((medG - minG) / medG) * 100) : 0;
-              allItems.push({
-                id, name: nameMap[id] || ('Item #' + id), category: catMap[id] || '',
-                minGold: minG, avgGold: Math.round(medG),
-                anuncios: Number(info.anuncios) || 0, unidades: Number(info.unidades) || 0,
-                vendidos7d: vend7d, discountPct: disc
-              });
+            const catalog = w?.mercado?.catalogo;
+            const ownItems = w?.itensNossos || mk.ours;
+            let ranking = mk.marketRanking;
+            if (ranking?.items !== mk.items || ranking.medias !== mk.medias ||
+                ranking.catalog !== catalog || ranking.ownItems !== ownItems) {
+              const nameMap = {};
+              const catMap = {};
+              for (const ci of (catalog || [])) { nameMap[ci.id] = ci.nome || ci.name; catMap[ci.id] = ci.categoria || ''; }
+              for (const ni of (ownItems || [])) { if (!nameMap[ni.id]) nameMap[ni.id] = ni.nome || ni.name; }
+              const allItems = [];
+              for (const [idStr, info] of Object.entries(mk.items)) {
+                const id = Number(idStr);
+                if (!info || !info.anuncios) continue;
+                const minG = Number(info.minGold) || 0;
+                const medG = Number(mk.medias?.[id]?.gold?.media) || 0;
+                const vend7d = Number(mk.medias?.[id]?.gold?.unidades) || 0;
+                const disc = (minG > 0 && medG > minG) ? Math.round(((medG - minG) / medG) * 100) : 0;
+                allItems.push({
+                  id, name: nameMap[id] || ('Item #' + id), category: catMap[id] || '',
+                  minGold: minG, avgGold: Math.round(medG),
+                  anuncios: Number(info.anuncios) || 0, unidades: Number(info.unidades) || 0,
+                  vendidos7d: vend7d, discountPct: disc
+                });
+              }
+              ranking = mk.marketRanking = {
+                items: mk.items, medias: mk.medias, catalog, ownItems,
+                hotItems: [...allItems].sort((a, b) => (b.vendidos7d - a.vendidos7d) || (b.anuncios - a.anuncios)).slice(0, 8),
+                dealItems: allItems.filter(x => x.discountPct >= 8 && x.minGold > 0).sort((a, b) => b.discountPct - a.discountPct).slice(0, 6)
+              };
             }
-            out.hotItems = [...allItems].sort((a, b) => (b.vendidos7d - a.vendidos7d) || (b.anuncios - a.anuncios)).slice(0, 8);
-            out.dealItems = [...allItems].filter(x => x.discountPct >= 8 && x.minGold > 0).sort((a, b) => b.discountPct - a.discountPct).slice(0, 6);
+            out.hotItems = ranking.hotItems;
+            out.dealItems = ranking.dealItems;
           }
 
           if (Array.isArray(mk.shinys) && mk.shinys.length) {
@@ -602,13 +612,19 @@ final class AccountPane: NSView, WKNavigationDelegate, WKUIDelegate {
             if (window.__ipSimKey !== cacheKey) {
               window.__ipSimKey = cacheKey;
               try {
+                const hunts = Array.isArray(w.hunts) ? w.hunts : [];
+                const atual = hSlug ? hunts.filter(h => h.slug === hSlug || h.nome === hSlug) : [];
                 const ctx = {
                   mod: cat.mod, especies: cat.especies,
-                  hunts: w.hunts || [], consts: w.consts || {}, eu,
+                  hunts: atual.length ? atual : hunts, consts: w.consts || {}, eu,
                   ritmo: pih.RITMO_DO_JOGO || null,
                   mapaVisto: pih.geo?.mapaDaHunt
                 };
-                window.__ipSim = pih.engine.analisar(pk, ctx, { soLiberadas: false });
+                const options = { soLiberadas: false };
+                const sim = pih.engine.analisar(pk, ctx, options);
+                window.__ipSim = atual.length && !sim?.linhas?.length
+                  ? pih.engine.analisar(pk, { ...ctx, hunts }, options)
+                  : sim;
               } catch {}
             }
             const sim = window.__ipSim;
@@ -663,14 +679,16 @@ final class AccountPane: NSView, WKNavigationDelegate, WKUIDelegate {
 
     var settings: SessionSettings {
         didSet {
-            title.stringValue = settings.name
+            guard oldValue != settings else { return }
             if !settings.reload { retryAt = nil }
             applyOptions()
             render()
+            onSettingsChanged?()
         }
     }
     var telemetry: [String: Any] = ["state": "loading"]
     var onTelemetryChanged: (() -> Void)?
+    var onSettingsChanged: (() -> Void)?
     var onFocusToggleRequested: (() -> Void)?
     var onOfficialStreamers: (([[String: Any]], [[String: Any]]) -> Void)?
     var reduceMotionPreference = true
@@ -839,7 +857,6 @@ final class AccountPane: NSView, WKNavigationDelegate, WKUIDelegate {
 
     @objc private func toggleMuteAction() {
         settings.muted.toggle()
-        onTelemetryChanged?()
     }
 
     @objc private func togglePowerAction() {
@@ -1130,12 +1147,16 @@ final class AccountPane: NSView, WKNavigationDelegate, WKUIDelegate {
         webView.callAsyncJavaScript(script, arguments: ["origin": origin, "gamePath": url.path],
                                     in: nil, in: .defaultClient) { [weak self] result in
             guard let self, self.generation == version, !self.settings.off else { return }
-            self.reading = nil
             guard case let .success(value) = result, let word = value as? String,
-                  let observed = GameStatus(rawValue: word) else { return }
+                  let observed = GameStatus(rawValue: word) else {
+                self.reading = nil
+                return
+            }
             let finalStatus: GameStatus = !self.online && [.connected, .disconnected].contains(observed) ? .offline : observed
             self.apply(finalStatus)
-            if finalStatus == .connected {
+            if finalStatus != .connected {
+                if self.reading == version { self.reading = nil }
+            } else {
                 let s = self.settings
                 let cfg: [String: Any] = [
                     "autoBalls": s.autoBuyBalls, "ballId": s.ballId,
@@ -1148,8 +1169,9 @@ final class AccountPane: NSView, WKNavigationDelegate, WKUIDelegate {
                     "goldFloor": s.goldFloor
                 ]
                 self.webView.callAsyncJavaScript(Self.telemetryProbeScript, arguments: ["cfg": cfg], in: nil, in: .page) { [weak self] teleResult in
-                    guard let self, self.generation == version, !self.settings.off,
-                          case let .success(teleVal) = teleResult,
+                    guard let self, self.generation == version, self.reading == version else { return }
+                    self.reading = nil
+                    guard !self.settings.off, case let .success(teleVal) = teleResult,
                           var dict = teleVal as? [String: Any] else { return }
                     dict["state"] = finalStatus.rawValue
                     self.telemetry = dict

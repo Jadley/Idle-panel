@@ -60,6 +60,51 @@ final class TestApp: NSObject, NSApplicationDelegate {
         throw TestFailure("Barra lateral: \(condition)")
     }
 
+    func verifyLives() async throws {
+        let current = ["um", "dois"]
+        let live: Set<String> = ["um", "dois"]
+        let unchanged = LivesManager.selectLiveSlots(candidates: ["dois", "um"], liveSet: live,
+            statusUnknown: [], choices: ["auto", "auto"], current: current)
+        try expect(unchanged.map(\.channel) == current, "A ordem do catálogo trocou as lives em reprodução")
+        let intermittent = LivesManager.selectLiveSlots(candidates: current, liveSet: ["dois"],
+            statusUnknown: ["um"], choices: ["auto", "auto"], current: current)
+        try expect(intermittent.map(\.channel) == current, "Uma falha de consulta interrompeu a live")
+        let fixed = LivesManager.selectLiveSlots(candidates: current, liveSet: live, statusUnknown: [],
+            choices: ["dois", "off"], current: current)
+        try expect(fixed.map(\.channel) == ["dois", ""], "O canal fixado ou a vaga desligada foi ignorado")
+        let ended = LivesManager.selectLiveSlots(candidates: current, liveSet: ["dois"], statusUnknown: [],
+            choices: ["auto", "auto"], current: current)
+        try expect(ended.map(\.channel) == ["", "dois"], "Encerrar uma live interrompeu outra vaga")
+        try expect(LivesManager.decodeLiveStatus(site: "twitch", data: Data(#"{"data":{"user":{"stream":null}}}"#.utf8)) == false &&
+                   LivesManager.decodeLiveStatus(site: "twitch", data: Data(#"{"errors":[{"message":"unavailable"}]}"#.utf8)) == nil,
+                   "Uma resposta inválida da Twitch foi confundida com canal offline")
+
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.addUserScript(WKUserScript(source: LivesManager.visibleAndMuteJs,
+            injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        let player = WKWebView(frame: .zero, configuration: config)
+        player.loadHTMLString("""
+            <video></video><video id="live"></video>
+            <script>
+              const video = document.getElementById('live');
+              video.muted = false;
+              video.volume = 1;
+              Object.defineProperties(video, {
+                paused: {value: false}, readyState: {value: 4}, currentTime: {value: 42}
+              });
+            </script>
+            """, baseURL: nil)
+        let deadline = Date().addingTimeInterval(5)
+        while player.isLoading && Date() < deadline { try await Task.sleep(nanoseconds: 50_000_000) }
+        let muted = try await player.evaluateJavaScript("video.muted && video.volume === 0") as? Bool
+        try expect(muted == true, "O player restaurou o áudio ao mudar o volume")
+        let probe = try await player.callAsyncJavaScript(LivesManager.playbackProbeJs,
+            arguments: ["claim": false], in: nil, contentWorld: .page) as? [String: Any]
+        try expect(probe?["t"] as? Double == 42 && probe?["ready"] as? Bool == true,
+                   "O monitor confundiu o vídeo auxiliar com a transmissão")
+    }
+
     func run() async throws {
         let args = CommandLine.arguments
         let ids = args[3..<7].map { UUID(uuidString: $0)! }
@@ -77,9 +122,11 @@ final class TestApp: NSObject, NSApplicationDelegate {
             withExtendedLifetime(bootstrap) {}
             return
         }
+        defaults.set(true, forKey: "mostrarBarraLateral")
         let temp = URL(fileURLWithPath: args[7], isDirectory: true)
         let scriptURL = Bundle.main.url(forResource: "EstadoDoJogo", withExtension: "js")!
         if args[1] == "gravar" {
+            try await verifyLives()
             let installer = "IdlePanel-macOS-Apple-Silicon.dmg"
             let checksum = String(repeating: "a", count: 64)
             try expect(AutoUpdater.expectedSha256(in: checksum + "  " + installer, for: installer) == checksum,
@@ -114,8 +161,18 @@ final class TestApp: NSObject, NSApplicationDelegate {
                 try expect(a != b, "A extensão compartilhou o armazenamento entre contas")
                 try JSONEncoder().encode([a, b]).write(to: temp.appendingPathComponent("marcas.json"))
             }
+            try await sidebarShows(game, "document.querySelector('#hot-box').childElementCount > 0 && document.querySelector('#sessions').childElementCount === 0")
+            let preserved = try await game.sidebar.evaluateJavaScript("""
+                (() => {
+                    const node = document.querySelector('#hot-box').firstElementChild;
+                    render(JSON.parse(JSON.stringify(lastState)));
+                    return !!node && node === document.querySelector('#hot-box').firstElementChild;
+                })()
+                """) as? Bool
+            try expect(preserved == true, "O Market recriou a lista com dados iguais")
+            _ = try await game.sidebar.evaluateJavaScript("document.querySelector('[data-tab=\"config\"]').click()")
             try await sidebarShows(game, "document.querySelectorAll('#sessions .session').length === 2")
-            _ = try await game.sidebar.evaluateJavaScript("document.querySelector('[data-tab=\"config\"]').click(); document.querySelector('#sessions .session').click()")
+            _ = try await game.sidebar.evaluateJavaScript("document.querySelector('#sessions .session').click()")
             for _ in 0..<50 where game.window.attachedSheet == nil { try await Task.sleep(nanoseconds: 50_000_000) }
             guard let sheet = game.window.attachedSheet else { throw TestFailure("O cartão não abriu as configurações") }
             game.window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
@@ -125,8 +182,11 @@ final class TestApp: NSObject, NSApplicationDelegate {
             try await awaitState(left, .connected)
             try await awaitState(right, .connected)
             try expect(try await js(left, "identity()") == "esquerda|conta=esquerda", "Sessão esquerda incorreta")
+            game.toggleSidebar()
+            try expect(game.sidebar.isHidden, "A barra lateral deveria estar fechada")
             game.sidebar.save(SessionSettings(name: "Principal"), for: 0)
             game.sidebar.save(SessionSettings(name: "Reserva", alerts: false, reload: false), for: 1)
+            game.toggleSidebar()
             try await sidebarShows(game, "document.querySelectorAll('#sessions .name')[1].textContent === 'Reserva' && document.querySelectorAll('#sessions .sub')[1].textContent.includes('Recarga manual')")
             let leftLoads = try await js(left, "sessionStorage.loads")
             let rightLoads = try await js(right, "sessionStorage.loads")
