@@ -107,6 +107,7 @@ internal sealed class LivesManager : IDisposable
         new Dictionary<string, (bool?, DateTime)>(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> redeemLog = new List<string>();
     private readonly Timer assignTimer = new Timer { Interval = 35000 };
+    private readonly System.Threading.SemaphoreSlim syncGate = new System.Threading.SemaphoreSlim(1, 1);
     private readonly Timer pointsTimer = new Timer { Interval = 75000 };
     private readonly string logFilePath;
     private readonly LivePointsHistory pointsHistory;
@@ -177,39 +178,40 @@ internal sealed class LivesManager : IDisposable
 
     public async Task SyncAccountsAsync()
     {
-        if (disposed) return;
-        int activeCount = Math.Max(1, Math.Min(Preferences.MaxAccounts, store.Data.ScreenCount));
-        var activeLiveSlots = new HashSet<int>();
-
-        for (int i = 0; i < activeCount; i++)
+        await syncGate.WaitAsync();
+        try
         {
-            var opt = store.Data.Accounts[i];
-            if (opt.LivesEnabled && !opt.Off)
+            if (disposed) return;
+            var active = ActiveLiveAccounts().ToArray();
+            var activeLiveSlots = new HashSet<int>(active.Select(opt => opt.ProfileSlot));
+            foreach (var slot in hosts.Keys.Where(k => !activeLiveSlots.Contains(k)).ToArray())
             {
-                activeLiveSlots.Add(opt.ProfileSlot);
+                hosts[slot].DisposeHost();
+                hosts.Remove(slot);
+            }
+            foreach (var opt in active)
+            {
                 if (!hosts.TryGetValue(opt.ProfileSlot, out var host))
                 {
                     host = new LiveAccountHost(opt, store, palette);
                     hosts[opt.ProfileSlot] = host;
                     await host.EnsureInitializedAsync();
                 }
+                if (disposed) return;
                 host.UpdateTitle(opt.Name);
             }
+            await RunAssignmentAsync();
+            onStateChanged?.Invoke();
         }
-
-        foreach (var slot in hosts.Keys.Where(k => !activeLiveSlots.Contains(k)).ToArray())
-        {
-            hosts[slot].DisposeHost();
-            hosts.Remove(slot);
-        }
-
-        await RunAssignmentAsync();
-        onStateChanged?.Invoke();
+        finally { syncGate.Release(); }
     }
+
+    private IEnumerable<SessionOptions> ActiveLiveAccounts() =>
+        store.Data.ActiveAccountIndices().Select(i => store.Data.Accounts[i]).Where(opt => opt.LivesEnabled && !opt.Off);
 
     public async Task ShowLivesWindowAsync(int accountIndex, string initialTab = null)
     {
-        if (accountIndex < 0 || accountIndex >= store.Data.Accounts.Length) return;
+        if (!store.Data.ActiveAccountIndices().Contains(accountIndex)) return;
         var opt = store.Data.Accounts[accountIndex];
         if (!opt.LivesEnabled)
         {
@@ -217,10 +219,10 @@ internal sealed class LivesManager : IDisposable
             store.Save();
         }
         await SyncAccountsAsync();
-        if (hosts.TryGetValue(opt.ProfileSlot, out var host))
+        if (hosts.TryGetValue(opt.ProfileSlot, out var host) && IsCurrentHost(opt, host))
         {
             host.Reveal(initialTab);
-            _ = RefreshAccountPointsAsync(accountIndex);
+            _ = ScanHostPointsAsync(opt, host, allowAutomatic: false);
         }
     }
 
@@ -350,11 +352,9 @@ internal sealed class LivesManager : IDisposable
             var kickChannels = MergedChannels("kick");
             await Task.WhenAll(ProbeTwitchLiveAsync(twitchChannels), ProbeKickLiveAsync(kickChannels));
 
-            int activeCount = Math.Max(1, Math.Min(Preferences.MaxAccounts, store.Data.ScreenCount));
-            for (int i = 0; i < activeCount; i++)
+            foreach (var opt in ActiveLiveAccounts().ToArray())
             {
-                var opt = store.Data.Accounts[i];
-                if (!opt.LivesEnabled || opt.Off || !hosts.TryGetValue(opt.ProfileSlot, out var host)) continue;
+                if (!hosts.TryGetValue(opt.ProfileSlot, out var host) || !IsCurrentHost(opt, host)) continue;
 
                 await host.EnsureInitializedAsync();
                 foreach (var site in new[] { "twitch", "kick" })
@@ -383,7 +383,8 @@ internal sealed class LivesManager : IDisposable
         checkingPlayback = true;
         try
         {
-            await Task.WhenAll(hosts.Values.Select(host => host.WatchdogStepAsync()).ToArray());
+            await Task.WhenAll(ActiveLiveAccounts().Where(opt => hosts.ContainsKey(opt.ProfileSlot))
+                .Select(opt => hosts[opt.ProfileSlot].WatchdogStepAsync()).ToArray());
             if (!disposed) onStateChanged?.Invoke();
         }
         finally { checkingPlayback = false; }
@@ -461,11 +462,9 @@ internal sealed class LivesManager : IDisposable
         checkingPoints = true;
         try
         {
-            int activeCount = Math.Max(1, Math.Min(Preferences.MaxAccounts, store.Data.ScreenCount));
-            for (int i = 0; i < activeCount; i++)
+            foreach (var opt in ActiveLiveAccounts().ToArray())
             {
-                var opt = store.Data.Accounts[i];
-                if (!opt.LivesEnabled || opt.Off || !hosts.TryGetValue(opt.ProfileSlot, out var host)) continue;
+                if (!hosts.TryGetValue(opt.ProfileSlot, out var host) || !IsCurrentHost(opt, host)) continue;
                 await ScanHostPointsAsync(opt, host);
             }
             onStateChanged?.Invoke();
@@ -499,7 +498,7 @@ internal sealed class LivesManager : IDisposable
     }
 
     private bool IsCurrentHost(SessionOptions opt, LiveAccountHost host) =>
-        !disposed && hosts.TryGetValue(opt.ProfileSlot, out var current) && current == host;
+        !disposed && hosts.TryGetValue(opt.ProfileSlot, out var current) && current == host && ActiveLiveAccounts().Contains(opt);
 
     private void UpdatePointSession(int profile, LiveAccountHost host, string site, string token)
     {
@@ -618,14 +617,13 @@ internal sealed class LivesManager : IDisposable
 
     public object GetStateForSidebar()
     {
-        int activeCount = Math.Max(1, Math.Min(Preferences.MaxAccounts, store.Data.ScreenCount));
         var twitchList = MergedChannels("twitch");
         var kickList = MergedChannels("kick");
 
         var perAccount = new List<object>();
         int totalPlaying = 0, totalRedeemable = 0;
 
-        for (int i = 0; i < activeCount; i++)
+        foreach (int i in store.Data.ActiveAccountIndices())
         {
             var opt = store.Data.Accounts[i];
             hosts.TryGetValue(opt.ProfileSlot, out var host);

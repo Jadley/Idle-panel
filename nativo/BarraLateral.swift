@@ -127,7 +127,7 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
     private var wishlistFetchedAt = Date.distantPast
     var lives: LivesManager?
     var updater: AutoUpdater?
-    var screenCount = 2 { didSet { refresh() } }
+    var activeAccountIndices: [Int] = [] { didSet { refresh() } }
     var layoutMode = "grid" { didSet { refresh() } }
     var stackedTwo = false { didSet { refresh() } }
     var focusedIndex = 0 { didSet { refresh() } }
@@ -245,9 +245,9 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         if extensions == nil { note = "Disponíveis a partir do macOS 15.4." }
         else if !addons.isEmpty { note = "Recarregue cada sessão para aplicar alterações." }
         else { note = "" }
-        let activeCount = max(1, min(accounts.count, screenCount))
-        let activeAccounts: [[String: Any]] = accounts.prefix(activeCount).enumerated().map { idx, pane in
-            [
+        let activeAccounts: [[String: Any]] = activeAccountIndices.map { idx in
+            let pane = accounts[idx]
+            return [
                 "index": idx,
                 "name": pane.settings.name,
                 "reload": pane.settings.reload,
@@ -260,7 +260,7 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         }
         var state: [String: Any] = [
             "theme": mode.rawValue,
-            "screenCount": activeCount,
+            "screenCount": activeAccounts.count,
             "layoutMode": layoutMode,
             "stackedTwo": stackedTwo,
             "focusedIndex": focusedIndex,
@@ -281,7 +281,7 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
             self.pendingSidebarTab = nil
         }
         if let updater { state["update"] = updater.toSidebarState() }
-        if let lives { state["lives"] = lives.toSidebarState(activeCount: activeCount) }
+        if let lives { state["lives"] = lives.toSidebarState(activeIndices: activeAccountIndices) }
         if let wishlistData { state["wishlist"] = wishlistData }
         callAsyncJavaScript("render(state)", arguments: ["state": state], in: nil, in: .page) { _ in }
     }
@@ -392,8 +392,7 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
             save(cfg, for: side)
         case "refreshMarket":
             ensureWishlist(force: true)
-            let activeCount = max(1, min(accounts.count, screenCount))
-            for pane in accounts.prefix(activeCount) { pane.refreshMarket() }
+            for index in activeAccountIndices { accounts[index].refreshMarket() }
         case "livesToggleAccount":
             guard let side = intVal(data["side"]), accounts.indices.contains(side) else { return }
             var cfg = accounts[side].settings
