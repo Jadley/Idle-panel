@@ -12,6 +12,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
     private var updater: AutoUpdater!
     private let modePicker = NSPopUpButton(frame: .zero, pullsDown: false)
     private let screenPicker = NSSegmentedControl()
+    private let accountsButton = NSButton(title: "Contas", target: nil, action: nil)
     private let layoutButton = NSButton(title: "⊞ 2×2", target: nil, action: nil)
     private let ultraButton = NSButton(title: "⚡ ULTRA", target: nil, action: nil)
     private let echoButton = NSButton(title: "🎯 Eco", target: nil, action: nil)
@@ -31,6 +32,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
     private(set) var echoEnabled = false
 
     private let defaults: UserDefaults
+    private var viewProfiles: [Int: [Int]]
     private var sidebarLeading: NSLayoutConstraint!
     private let gridContainer = NSView()
     private var gridConstraints: [NSLayoutConstraint] = []
@@ -40,6 +42,14 @@ final class GamePanel: NSObject, NSWindowDelegate {
     private var keyMonitor: Any?
     let window: NSWindow
     private(set) var accounts: [AccountPane]
+    var activeAccountIndices: [Int] {
+        let preferred = (viewProfiles[screenCount] ?? []).prefix(screenCount).compactMap { profile in
+            accounts.firstIndex { $0.settings.profileSlot == profile }
+        }
+        var seen = Set<Int>()
+        return Array((preferred + accounts.indices).filter { seen.insert($0).inserted }.prefix(screenCount))
+    }
+    private var activeAccounts: [AccountPane] { activeAccountIndices.map { accounts[$0] } }
     private let monitor = NWPathMonitor()
     private var timer: Timer?
     private var echoTimer: Timer?
@@ -52,6 +62,10 @@ final class GamePanel: NSObject, NSWindowDelegate {
          notify: @escaping (Int, GameStatus) -> Void) {
         precondition(stores.count >= 2 && stores.count <= 4 && !retryDelays.isEmpty)
         self.defaults = defaults
+        viewProfiles = [
+            1: defaults.array(forKey: "viewProfiles.1") as? [Int] ?? [],
+            2: defaults.array(forKey: "viewProfiles.2") as? [Int] ?? []
+        ]
         let savedCount = defaults.integer(forKey: "screenCount")
         screenCount = (savedCount >= 1 && savedCount <= stores.count) ? savedCount : min(2, stores.count)
         let savedLayout = defaults.string(forKey: "layoutMode") ?? "grid"
@@ -108,7 +122,6 @@ final class GamePanel: NSObject, NSWindowDelegate {
         accounts = builtAccounts
         sidebar = Sidebar(accounts: builtAccounts, extensions: library, defaults: defaults)
         if repairedProfiles { sidebar.persistAllSettings() }
-        sidebar.screenCount = screenCount
         sidebar.layoutMode = layoutMode
         sidebar.stackedTwo = stackedTwo
         sidebar.focusedIndex = focusedIndex
@@ -122,13 +135,16 @@ final class GamePanel: NSObject, NSWindowDelegate {
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         super.init()
+        if layoutMode == "focus" && !activeAccountIndices.contains(focusedIndex) {
+            layoutMode = layoutBeforeFocus
+            sidebar.layoutMode = layoutMode
+        }
         window.delegate = self
         library?.attach(panesByStore.compactMap { $0 })
 
         lives = LivesManager(
             defaults: defaults,
             getAccounts: { [weak self] in self?.accounts ?? [] },
-            getScreenCount: { [weak self] in self?.screenCount ?? 2 },
             onStateChanged: { [weak self] in self?.sidebar.refresh() }
         )
         sidebar.lives = lives
@@ -227,7 +243,9 @@ final class GamePanel: NSObject, NSWindowDelegate {
         screenPicker.action = #selector(screenPickerChanged)
         leftBar.addArrangedSubview(screenPicker)
 
+        accountsButton.toolTip = "Escolher quais contas aparecem nas telas"
         for (btn, sel) in [
+            (accountsButton, #selector(openAccountMenu(_:))),
             (layoutButton, #selector(layoutToolbarClicked)),
             (ultraButton, #selector(ultraToolbarClicked)),
             (echoButton, #selector(echoToolbarClicked)),
@@ -357,7 +375,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
     }
 
     @objc private func reloadAllActive() {
-        for pane in accounts.prefix(screenCount) where !pane.settings.off {
+        for pane in activeAccounts where !pane.settings.off {
             pane.manualReload()
         }
     }
@@ -379,6 +397,50 @@ final class GamePanel: NSObject, NSWindowDelegate {
         setScreenCount(idx + 1)
     }
 
+    @objc private func openAccountMenu(_ sender: NSButton) {
+        let selected = activeAccountIndices
+        guard selected.count <= 2 else { return }
+        let menu = NSMenu()
+        for (screen, index) in selected.enumerated() {
+            let options = selected.count == 1 ? menu : NSMenu()
+            if options !== menu {
+                let item = menu.addItem(withTitle: "Tela \(screen + 1) · \(accounts[index].settings.name)", action: nil, keyEquivalent: "")
+                item.submenu = options
+            }
+            for (candidate, pane) in accounts.enumerated() {
+                let item = options.addItem(withTitle: "\(candidate + 1) · \(pane.settings.name)",
+                    action: #selector(selectAccountMenuItem(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = [screen, pane.settings.profileSlot]
+                item.state = candidate == index ? .on : .off
+            }
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height), in: sender)
+    }
+
+    @objc private func selectAccountMenuItem(_ item: NSMenuItem) {
+        guard let selection = item.representedObject as? [Int], selection.count == 2 else { return }
+        setVisibleAccount(screen: selection[0], profile: selection[1])
+    }
+
+    func setVisibleAccount(screen: Int, profile: Int) {
+        var selected = activeAccountIndices
+        guard screenCount <= 2, selected.indices.contains(screen),
+              let index = accounts.firstIndex(where: { $0.settings.profileSlot == profile }),
+              selected[screen] != index else { return }
+        let previous = selected[screen]
+        if let other = selected.firstIndex(of: index) { selected.swapAt(screen, other) }
+        else { selected[screen] = index }
+        let profiles = selected.map { accounts[$0].settings.profileSlot }
+        viewProfiles[screenCount] = profiles
+        defaults.set(profiles, forKey: "viewProfiles.\(screenCount)")
+        if focusedIndex == previous && !selected.contains(previous) {
+            focusedIndex = index
+            defaults.set(index, forKey: "focusedIndex")
+        }
+        updateVisibleAccounts()
+    }
+
     func setScreenCount(_ count: Int) {
         let clamped = max(1, min(accounts.count, count))
         screenCount = clamped
@@ -386,18 +448,21 @@ final class GamePanel: NSObject, NSWindowDelegate {
             layoutMode = layoutBeforeFocus
             defaults.set(layoutMode, forKey: "layoutMode")
         }
-        if focusedIndex >= clamped {
-            focusedIndex = 0
-            defaults.set(0, forKey: "focusedIndex")
+        if !activeAccountIndices.contains(focusedIndex) {
+            focusedIndex = activeAccountIndices[0]
+            defaults.set(focusedIndex, forKey: "focusedIndex")
         }
         defaults.set(clamped, forKey: "screenCount")
-        sidebar.screenCount = clamped
+        updateVisibleAccounts()
+    }
+
+    private func updateVisibleAccounts() {
         sidebar.layoutMode = layoutMode
         sidebar.focusedIndex = focusedIndex
         rebuildGrid()
         applyZoomToAllPanes()
         if timer != nil {
-            for pane in accounts.prefix(clamped) { pane.startIfNeeded() }
+            for pane in activeAccounts { pane.startIfNeeded() }
             Task { await lives.syncAccounts() }
         }
     }
@@ -424,8 +489,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
     }
 
     func toggleFocus(_ index: Int) {
-        let count = max(1, min(accounts.count, screenCount))
-        guard index >= 0 && index < count else { return }
+        guard activeAccountIndices.contains(index) else { return }
         if layoutMode == "focus" {
             if focusedIndex == index {
                 exitFocus()
@@ -507,15 +571,13 @@ final class GamePanel: NSObject, NSWindowDelegate {
         guard echoEnabled, !echoBusy else { return }
         echoBusy = true
         defer { echoBusy = false }
-        let count = max(1, min(accounts.count, screenCount))
-        for i in 0..<count {
-            let src = accounts[i]
-            if src.settings.off { continue }
+        let panes = activeAccounts
+        for src in panes where src.activeInGrid && !src.settings.off {
             let clicks = await src.drainEchoClicks()
-            guard !clicks.isEmpty else { continue }
+            guard src.activeInGrid, !src.settings.off, !clicks.isEmpty else { continue }
             for click in clicks {
-                for j in 0..<count where j != i && !accounts[j].settings.off {
-                    accounts[j].replayEchoClick(click)
+                for pane in panes where pane !== src && pane.activeInGrid && !pane.settings.off {
+                    pane.replayEchoClick(click)
                 }
             }
         }
@@ -529,6 +591,11 @@ final class GamePanel: NSObject, NSWindowDelegate {
 
     func swapAccounts(_ a: Int, _ b: Int) {
         guard accounts.indices.contains(a), accounts.indices.contains(b), a != b else { return }
+        if screenCount == 2, viewProfiles[2]?.isEmpty == false {
+            guard let screen = activeAccountIndices.firstIndex(of: a), activeAccountIndices.contains(b) else { return }
+            setVisibleAccount(screen: screen, profile: accounts[b].settings.profileSlot)
+            return
+        }
         accounts.swapAt(a, b)
         for (i, pane) in accounts.enumerated() {
             pane.updateSlotNumber(i + 1)
@@ -539,10 +606,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
         sidebar.accounts = accounts
         sidebar.focusedIndex = focusedIndex
         sidebar.persistAllSettings()
-        rebuildGrid()
-        applyZoomToAllPanes()
-        sidebar.refresh()
-        Task { await lives.syncAccounts() }
+        updateVisibleAccounts()
     }
 
     private static func currentRamText() -> String {
@@ -567,16 +631,17 @@ final class GamePanel: NSObject, NSWindowDelegate {
         NSLayoutConstraint.deactivate(gridConstraints)
         gridConstraints.removeAll()
 
-        let count = max(1, min(accounts.count, screenCount))
+        let active = activeAccountIndices
+        let panes = active.map { accounts[$0] }
+        let count = panes.count
         let isFocus = layoutMode == "focus" && count > 1
-        let fIdx = max(0, min(count - 1, focusedIndex))
+        let fIdx = active.contains(focusedIndex) ? focusedIndex : active[0]
         let useGrid = !isFocus && count >= 3 && layoutMode != "cols"
         let gap: CGFloat = 8
 
         for (i, pane) in accounts.enumerated() {
-            let active = i < count
-            pane.activeInGrid = active
-            pane.isHidden = !active || (isFocus && i != fIdx)
+            pane.activeInGrid = active.contains(i)
+            pane.isHidden = !pane.activeInGrid || (isFocus && i != fIdx)
         }
 
         if isFocus {
@@ -588,7 +653,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
                 pf.trailingAnchor.constraint(equalTo: gridContainer.trailingAnchor)
             ])
         } else if count == 1 {
-            let p0 = accounts[0]
+            let p0 = panes[0]
             gridConstraints.append(contentsOf: [
                 p0.topAnchor.constraint(equalTo: gridContainer.topAnchor),
                 p0.bottomAnchor.constraint(equalTo: gridContainer.bottomAnchor),
@@ -596,7 +661,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
                 p0.trailingAnchor.constraint(equalTo: gridContainer.trailingAnchor)
             ])
         } else if count == 2 && stackedTwo {
-            let p0 = accounts[0], p1 = accounts[1]
+            let p0 = panes[0], p1 = panes[1]
             gridConstraints.append(contentsOf: [
                 p0.topAnchor.constraint(equalTo: gridContainer.topAnchor),
                 p0.leadingAnchor.constraint(equalTo: gridContainer.leadingAnchor),
@@ -609,13 +674,13 @@ final class GamePanel: NSObject, NSWindowDelegate {
             ])
         } else if !useGrid {
             for i in 0..<count {
-                let p = accounts[i]
+                let p = panes[i]
                 gridConstraints.append(p.topAnchor.constraint(equalTo: gridContainer.topAnchor))
                 gridConstraints.append(p.bottomAnchor.constraint(equalTo: gridContainer.bottomAnchor))
                 if i == 0 {
                     gridConstraints.append(p.leadingAnchor.constraint(equalTo: gridContainer.leadingAnchor))
                 } else {
-                    let prev = accounts[i - 1]
+                    let prev = panes[i - 1]
                     gridConstraints.append(p.leadingAnchor.constraint(equalTo: prev.trailingAnchor, constant: gap))
                     gridConstraints.append(p.widthAnchor.constraint(equalTo: prev.widthAnchor))
                 }
@@ -624,7 +689,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
                 }
             }
         } else {
-            let p0 = accounts[0], p1 = accounts[1], p2 = accounts[2]
+            let p0 = panes[0], p1 = panes[1], p2 = panes[2]
             gridConstraints.append(contentsOf: [
                 p0.topAnchor.constraint(equalTo: gridContainer.topAnchor),
                 p0.leadingAnchor.constraint(equalTo: gridContainer.leadingAnchor),
@@ -641,7 +706,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
             if count == 3 {
                 gridConstraints.append(p2.trailingAnchor.constraint(equalTo: gridContainer.trailingAnchor))
             } else {
-                let p3 = accounts[3]
+                let p3 = panes[3]
                 gridConstraints.append(contentsOf: [
                     p3.topAnchor.constraint(equalTo: p1.bottomAnchor, constant: gap),
                     p3.leadingAnchor.constraint(equalTo: p2.trailingAnchor, constant: gap),
@@ -657,6 +722,8 @@ final class GamePanel: NSObject, NSWindowDelegate {
         if screenPicker.segmentCount >= count {
             screenPicker.selectedSegment = count - 1
         }
+        accountsButton.isHidden = count > 2
+        sidebar.activeAccountIndices = active
         layoutButton.isHidden = count == 1 && !isFocus
         if isFocus {
             layoutButton.title = "⛶ Sair do Foco"
@@ -721,7 +788,7 @@ final class GamePanel: NSObject, NSWindowDelegate {
         sidebar.refresh()
         Task {
             await extensions?.restore()
-            for pane in accounts.prefix(screenCount) { pane.startIfNeeded() }
+            for pane in activeAccounts { pane.startIfNeeded() }
         }
         lives.start()
         updater.start()

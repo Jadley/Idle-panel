@@ -387,12 +387,12 @@ function pickMarketTelemetry(accounts) {
 let topBarsSignature = "";
 function renderTopBars(state) {
   const sc = state.screenCount || state.accounts.length || 2;
-  const focusNames = state.layoutMode === "focus" ? state.accounts.map(a => a.name) : [];
+  const focusAccounts = state.layoutMode === "focus" ? state.accounts.map(a => [a.index, a.name]) : [];
   const redCount = Number(state.lives?.totalRedeemable) || 0;
   const up = state.update || {};
   const signature = JSON.stringify([
     state.memoryMb, state.ramText, sc, state.layoutMode, state.stackedTwo, state.focusedIndex,
-    focusNames, state.ultra, state.reduceMotion, state.echo, state.zoom, redCount,
+    focusAccounts, state.ultra, state.reduceMotion, state.echo, state.zoom, redCount,
     up.available, up.checking, up.downloading, up.status, up.latest, up.currentVersion
   ]);
   if (signature === topBarsSignature) {
@@ -478,10 +478,10 @@ function renderTopBars(state) {
   const focusBar = document.getElementById("focus-bar");
   if (state.layoutMode === "focus") {
     focusBar.hidden = false;
-    const fBtns = state.accounts.map((a, i) => {
-      const b = el("button", "pill" + (i === state.focusedIndex ? " active" : ""), `0${i + 1} ${a.name.slice(0, 6)}`);
+    const fBtns = state.accounts.map(a => {
+      const b = el("button", "pill" + (a.index === state.focusedIndex ? " active" : ""), `0${a.index + 1} ${a.name.slice(0, 6)}`);
       b.type = "button";
-      b.addEventListener("click", () => send({ action: "focus", id: String(i) }));
+      b.addEventListener("click", () => send({ action: "focus", id: String(a.index) }));
       return b;
     });
     const back = el("button", "pill layout", "Voltar");
@@ -637,14 +637,13 @@ function renderMarket(state) {
 }
 
 function renderAccountSelector(containerId, state, onSwitch) {
-  if (selectedSide >= state.accounts.length) selectedSide = 0;
   const host = document.getElementById(containerId);
   host.innerHTML = "";
-  state.accounts.forEach((a, i) => {
-    const b = el("button", "pill" + (i === selectedSide ? " active" : ""), `0${i + 1} ${a.name.slice(0, 8)}`);
+  state.accounts.forEach(a => {
+    const b = el("button", "pill" + (a.index === selectedSide ? " active" : ""), `0${a.index + 1} ${a.name.slice(0, 8)}`);
     b.type = "button";
     b.addEventListener("click", () => {
-      selectedSide = i;
+      selectedSide = a.index;
       onSwitch();
     });
     host.append(b);
@@ -653,7 +652,7 @@ function renderAccountSelector(containerId, state, onSwitch) {
 
 function renderBag(state, forceSync = false) {
   renderAccountSelector("bag-accounts", state, () => { autoDirty = false; autoLockUntil = 0; renderBag(state, true); });
-  const acc = state.accounts[selectedSide];
+  const acc = state.accounts.find(a => a.index === selectedSide);
   if (!acc) return;
   const t = acc.telemetry || {};
   const opt = acc.options || {};
@@ -939,7 +938,8 @@ function renderLives(state, forceSync = false) {
   renderAccountSelector("lives-accounts", state, () => { livesDirty = false; livesLockUntil = 0; renderLives(state, true); });
   const lv = state.lives || {};
   const accList = lv.accounts || [];
-  const cur = accList[selectedSide] || { side: selectedSide, enabled: false, twitchChoices: ["auto", "auto"], kickChoices: ["auto", "auto"], channels: [] };
+  const cur = accList.find(account => account.side === selectedSide) ||
+    { side: selectedSide, enabled: false, twitchChoices: ["auto", "auto"], kickChoices: ["auto", "auto"], channels: [] };
 
   const cBox = document.getElementById("lives-controls");
   if (!cBox.dataset.ready) {
@@ -1149,14 +1149,14 @@ function renderCombat(state) {
   const cSessions = document.getElementById("combat-sessions");
   cSessions.innerHTML = "";
 
-  state.accounts.forEach((a, i) => {
+  state.accounts.forEach(a => {
     const t = a.telemetry || {};
     totalGoldH += Number(t.ouroH) || 0;
     totalShinyH += Number(t.shinyH) || 0;
     totalGold += Number(t.gold) || 0;
 
     const card = el("div", "session" + (a.off ? " off-card" : ""));
-    card.dataset.side = String(i);
+    card.dataset.side = String(a.index);
     const top = el("div", "session-top");
     const copy = el("div");
     const pokeInfo = a.off ? "Conta desligada (0 RAM)" : (t.pokemon ? `${t.pokemon}${t.pokemonLevel ? " Nv." + t.pokemonLevel : ""}` : "Sem Pokémon lido");
@@ -1164,7 +1164,7 @@ function renderCombat(state) {
       el("span", "name", `${a.name}${t.trainer ? ` (${t.trainer})` : ""}`),
       el("span", "sub", (!a.off && t.hunt) ? `${pokeInfo} · ${t.hunt}` : pokeInfo)
     );
-    top.append(el("span", "number", String(i + 1).padStart(2, "0")), copy, el("span", "gold-tag", `${fmt(t.gold)} G`));
+    top.append(el("span", "number", String(a.index + 1).padStart(2, "0")), copy, el("span", "gold-tag", `${fmt(t.gold)} G`));
     card.append(top);
 
     if (!a.off) {
@@ -1202,7 +1202,7 @@ function renderConfig(state) {
 
   sessions.replaceChildren(...state.accounts.map((a, i) => {
     const card = el("div", "session" + (a.off ? " off-card" : ""));
-    card.dataset.side = String(i);
+    card.dataset.side = String(a.index);
     const top = el("div", "session-top");
     const copy = el("div");
     const statusParts = [a.off ? "Desligada" : (a.reload ? "Recarga auto" : "Recarga manual")];
@@ -1212,26 +1212,26 @@ function renderConfig(state) {
 
     const editBtn = el("button", "mini-btn", "✎ Nome");
     editBtn.type = "button";
-    top.append(el("span", "number", String(i + 1).padStart(2, "0")), copy, editBtn);
+    top.append(el("span", "number", String(a.index + 1).padStart(2, "0")), copy, editBtn);
     card.append(top);
     card.addEventListener("click", ev => {
       if (ev.target instanceof Element && ev.target.closest(".ctrl-row button")) return;
-      send({ action: "session", id: String(i) });
+      send({ action: "session", id: String(a.index) });
     });
 
     const ctrls = el("div", "ctrl-row");
 
     const bFocus = el("button", "mini-btn" + (a.focused ? " ok" : ""), a.focused ? "⛶ Voltar" : "⛶ Ampliar");
     bFocus.type = "button";
-    bFocus.addEventListener("click", () => send({ action: "focus", id: String(i) }));
+    bFocus.addEventListener("click", () => send({ action: "focus", id: String(a.index) }));
 
     const bMute = el("button", "mini-btn" + (a.muted ? " warn" : ""), a.muted ? "🔇 Muda" : "🔊 Som");
     bMute.type = "button";
-    bMute.addEventListener("click", () => send({ action: "mute", side: i }));
+    bMute.addEventListener("click", () => send({ action: "mute", side: a.index }));
 
     const bPower = el("button", "mini-btn" + (a.off ? " danger" : ""), a.off ? "⏻ Ligar" : "⏻ Desligar");
     bPower.type = "button";
-    bPower.addEventListener("click", () => send({ action: "power", side: i }));
+    bPower.addEventListener("click", () => send({ action: "power", side: a.index }));
 
     ctrls.append(bFocus, bMute, bPower);
 
@@ -1239,14 +1239,14 @@ function renderConfig(state) {
       const bUp = el("button", "mini-btn", "← Subir");
       bUp.type = "button";
       bUp.title = `Trocar de lugar com ${state.accounts[i - 1].name}`;
-      bUp.addEventListener("click", () => send({ action: "swap", side: i, targetSide: i - 1 }));
+      bUp.addEventListener("click", () => send({ action: "swap", side: a.index, targetSide: state.accounts[i - 1].index }));
       ctrls.append(bUp);
     }
     if (i + 1 < state.accounts.length) {
       const bDn = el("button", "mini-btn", "→ Descer");
       bDn.type = "button";
       bDn.title = `Trocar de lugar com ${state.accounts[i + 1].name}`;
-      bDn.addEventListener("click", () => send({ action: "swap", side: i, targetSide: i + 1 }));
+      bDn.addEventListener("click", () => send({ action: "swap", side: a.index, targetSide: state.accounts[i + 1].index }));
       ctrls.append(bDn);
     }
     card.append(ctrls);
@@ -1357,8 +1357,14 @@ function renderLatestState(state) {
   pendingTab = "";
   if (nextTab) setActiveTab(nextTab);
 
+  const accountChanged = !state.accounts.some(account => account.index === selectedSide);
+  if (accountChanged) {
+    selectedSide = state.accounts[0]?.index ?? 0;
+    autoDirty = livesDirty = false;
+    autoLockUntil = livesLockUntil = 0;
+  }
   renderTopBars(state);
-  renderActivePane(state, Boolean(nextTab));
+  renderActivePane(state, Boolean(nextTab) || accountChanged);
 }
 
 window.chrome?.webview?.addEventListener("message", e => render(e.data));

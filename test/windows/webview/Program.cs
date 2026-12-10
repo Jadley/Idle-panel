@@ -104,9 +104,12 @@ internal static class Program
         fixture.CopyTo(copy);
         byte[] html = copy.ToArray();
         using var form = new MainWindow(store);
-        var panes = form.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<AccountPane>()
-            .OrderBy(a => a.Options.Name).ToArray();
-        foreach (var pane in panes)
+        var grid = form.Controls.OfType<TableLayoutPanel>().Single();
+        var panes = grid.Controls.OfType<AccountPane>().OrderBy(a => a.DisplayIndex).ToArray();
+        var observed = new HashSet<AccountPane>();
+        void AttachFixture(AccountPane pane)
+        {
+            if (!observed.Add(pane)) return;
             pane.ControlAdded += (_, e) =>
             {
                 if (!(e.Control is WebView2 browser)) return;
@@ -124,6 +127,12 @@ internal static class Program
                     };
                 };
             };
+        }
+        foreach (var pane in panes) AttachFixture(pane);
+        grid.ControlAdded += (_, e) =>
+        {
+            if (e.Control is AccountPane pane) AttachFixture(pane);
+        };
         Exception failure = null;
         form.Shown += async (_, __) =>
         {
@@ -154,6 +163,7 @@ internal static class Program
                             !picker.AccessibleName.Contains(item.Text)) throw new Exception("Ícone de aparência incorreto.");
                         if (mode != "system") await WaitSidebar(form, $"document.documentElement.dataset.theme === '{mode}' && document.querySelectorAll('#sessions .session').length === 2 && !!document.querySelector('.addon')");
                         foreach (var pane in panes) await Wait(pane, "sessionStorage.loads === '1'");
+                    await VerifyAccountSelection(form, grid, store);
                     }
                 }
                 if (!seed)
@@ -176,6 +186,32 @@ internal static class Program
         };
         Application.Run(form);
         if (failure != null) throw failure;
+    }
+
+    static async Task VerifyAccountSelection(MainWindow form, TableLayoutPanel grid, LocalStore store)
+    {
+        await form.SetScreenCountAsync(1);
+        await form.SetVisibleAccountAsync(0, 3);
+        var third = grid.Controls.OfType<AccountPane>().Single();
+        if (third.Options.ProfileSlot != 3) throw new Exception("A tela única ignorou a terceira conta.");
+        await Wait(third, "sessionStorage.loads === '1'");
+
+        await form.SetScreenCountAsync(2);
+        await form.SetVisibleAccountAsync(0, 3);
+        await form.SetVisibleAccountAsync(1, 4);
+        await form.SetVisibleAccountAsync(0, 4);
+        if (!store.Data.ActiveAccountIndices().SequenceEqual(new[] { 3, 2 }) || grid.GetColumn(third) != 1)
+            throw new Exception("As duas contas visíveis não trocaram de posição.");
+        await WaitSidebar(form, "lastState.accounts.map(a => a.index).join(',') === '3,2' && lastState.lives.accounts.map(a => a.side).join(',') === '3,2'");
+        await Wait(third, "sessionStorage.loads === '1'");
+
+        var saved = new LocalStore(store.Root).Data;
+        if (!saved.SingleViewProfiles.SequenceEqual(new[] { 3 }) ||
+            !saved.DualViewProfiles.SequenceEqual(new[] { 4, 3 }) ||
+            !saved.Accounts.Select(a => a.ProfileSlot).SequenceEqual(new[] { 1, 2, 3, 4 }))
+            throw new Exception("A seleção não foi salva sem alterar a ordem das contas.");
+        await form.SetVisibleAccountAsync(0, 1);
+        await form.SetVisibleAccountAsync(1, 2);
     }
 
     static async Task WaitSidebar(MainWindow form, string condition)

@@ -194,7 +194,6 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private let onStateChanged: () -> Void
     private var runtimes: [ObjectIdentifier: AccountRuntime] = [:]
     private var getAccounts: () -> [AccountPane]
-    private var getScreenCount: () -> Int
     private var ruleList: WKContentRuleList?
     private var officialTwitch: [OfficialStreamerInfo] = []
     private var officialKick: [OfficialStreamerInfo] = []
@@ -226,11 +225,9 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
 
     init(defaults: UserDefaults,
          getAccounts: @escaping () -> [AccountPane],
-         getScreenCount: @escaping () -> Int,
          onStateChanged: @escaping () -> Void) {
         self.defaults = defaults
         self.getAccounts = getAccounts
-        self.getScreenCount = getScreenCount
         self.onStateChanged = onStateChanged
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("com.jadlabs.painelpokeidle.webkit", isDirectory: true)
@@ -783,9 +780,8 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
 
     private func reconcileAccounts() async {
         let panes = getAccounts()
-        let activeCount = max(1, min(panes.count, getScreenCount()))
-        for (i, pane) in panes.enumerated() {
-            let active = i < activeCount && !pane.settings.off && pane.settings.livesEnabled
+        for pane in panes {
+            let active = pane.activeInGrid && !pane.settings.off && pane.settings.livesEnabled
             let key = ObjectIdentifier(pane)
             if !active {
                 if let existing = runtimes[key] {
@@ -799,7 +795,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             await refreshLoginStatus(rt, pane: pane)
             let twTargets = await pickSlotTargets(rt, site: "twitch", choices: pane.settings.twitchSlotChoices)
             let kkTargets = await pickSlotTargets(rt, site: "kick", choices: pane.settings.kickSlotChoices)
-            guard !pane.settings.off && pane.settings.livesEnabled, i < getScreenCount() else { continue }
+            guard pane.activeInGrid && !pane.settings.off && pane.settings.livesEnabled else { continue }
             assignPlayers(rt, site: "twitch", targets: twTargets)
             assignPlayers(rt, site: "kick", targets: kkTargets)
         }
@@ -810,8 +806,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         busyWatchdog = true
         defer { busyWatchdog = false }
         let panes = getAccounts()
-        let activeCount = max(1, min(panes.count, getScreenCount()))
-        for pane in panes.prefix(activeCount) where !pane.settings.off && pane.settings.livesEnabled {
+        for pane in panes where pane.activeInGrid && !pane.settings.off && pane.settings.livesEnabled {
             let rt = runtime(for: pane)
             for slot in rt.twitchSlots + rt.kickSlots {
                 guard !slot.channel.isEmpty, let wv = slot.webView, !wv.isLoading else {
@@ -847,8 +842,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         busyPoints = true
         defer { busyPoints = false }
         let panes = getAccounts()
-        let activeCount = max(1, min(panes.count, getScreenCount()))
-        for (i, pane) in panes.prefix(activeCount).enumerated() where !pane.settings.off && pane.settings.livesEnabled {
+        for (i, pane) in panes.enumerated() where pane.activeInGrid && !pane.settings.off && pane.settings.livesEnabled {
             await refreshAccountPoints(side: i)
         }
     }
@@ -1170,12 +1164,12 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
     }
 
-    func toSidebarState(activeCount: Int) -> [String: Any] {
+    func toSidebarState(activeIndices: [Int]) -> [String: Any] {
         let panes = getAccounts()
-        let count = max(1, min(panes.count, activeCount))
         var totalPlaying = 0
         var totalRedeemable = 0
-        let accList: [[String: Any]] = panes.prefix(count).enumerated().map { idx, pane in
+        let accList: [[String: Any]] = activeIndices.map { idx in
+            let pane = panes[idx]
             let rt = runtimes[ObjectIdentifier(pane)]
             let opts = pane.settings
             let playing = (opts.livesEnabled && !opts.off)

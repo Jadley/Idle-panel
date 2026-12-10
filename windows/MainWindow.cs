@@ -36,6 +36,7 @@ internal sealed class MainWindow : Form
     private readonly ToolStripLabel ramLabel = new ToolStripLabel { Alignment = ToolStripItemAlignment.Right, Padding = new Padding(4, 0, 6, 0) };
     private readonly TableLayoutPanel grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(4) };
     private readonly ToolStripButton[] countButtons = new ToolStripButton[Preferences.MaxAccounts];
+    private readonly ToolStripButton accountsButton = new ToolStripButton("Contas") { AutoToolTip = false, ToolTipText = "Escolher quais contas aparecem nas telas" };
     private readonly ToolStripButton layoutButton = new ToolStripButton { DisplayStyle = ToolStripItemDisplayStyle.Text, Padding = new Padding(4, 0, 4, 0) };
     private readonly ToolStripButton zoomButton = new ToolStripButton { DisplayStyle = ToolStripItemDisplayStyle.Text, Padding = new Padding(4, 0, 4, 0) };
     private readonly ToolStripButton ultraButton = new ToolStripButton { Text = "⚡ ULTRA", DisplayStyle = ToolStripItemDisplayStyle.Text, Padding = new Padding(4, 0, 4, 0), ToolTipText = "Modo ULTRA Economia em todas as contas" };
@@ -116,6 +117,8 @@ internal sealed class MainWindow : Form
             countButtons[i] = btn;
             toolbar.Items.Add(btn);
         }
+        accountsButton.Click += (_, __) => OpenAccountMenu();
+        toolbar.Items.Add(accountsButton);
         layoutButton.Click += (_, __) => CycleLayoutMode();
         toolbar.Items.Add(layoutButton);
 
@@ -184,7 +187,7 @@ internal sealed class MainWindow : Form
             try { catalog.InstallBundled(); }
             catch (Exception e) { MessageBox.Show(this, e.Message, "Extensões embutidas"); }
             var sidebarLoading = StartSidebarAsync();
-            await Task.WhenAll(accounts.Take(store.Data.ScreenCount).Select(a => a.StartAsync()));
+            await Task.WhenAll(ActiveAccounts().Select(a => a.StartAsync()));
             lives.Start();
             if (!IsDisposed) { ready = true; OnUpdaterStateChanged(); }
             await sidebarLoading;
@@ -282,21 +285,60 @@ internal sealed class MainWindow : Form
     {
         if (count < 1 || count > Preferences.MaxAccounts) return;
         store.Data.ScreenCount = count;
-        if (store.Data.LayoutMode == "focus" && store.Data.FocusedIndex >= count)
+        if (store.Data.LayoutMode == "focus" && (count == 1 || !store.Data.ActiveAccountIndices().Contains(store.Data.FocusedIndex)))
         {
             store.Data.LayoutMode = store.Data.LayoutBeforeFocus;
             store.Data.FocusedIndex = -1;
             store.Data.Zoom = store.Data.ZoomOutsideFocus;
         }
+        await UpdateVisibleAccountsAsync();
+    }
+
+    private IEnumerable<AccountPane> ActiveAccounts() => store.Data.ActiveAccountIndices().Select(i => accounts[i]);
+
+    private void OpenAccountMenu()
+    {
+        var selected = store.Data.ActiveAccountIndices();
+        if (selected.Length > 2) return;
+        var menu = new ContextMenuStrip { Renderer = palette.Renderer(), BackColor = palette.Surface, ForeColor = palette.Ink };
+        for (int screen = 0; screen < selected.Length; screen++)
+        {
+            int position = screen;
+            int current = selected[screen];
+            var options = menu.Items;
+            if (selected.Length == 2)
+            {
+                var heading = new ToolStripMenuItem($"Tela {screen + 1} · {accounts[current].Options.Name}");
+                menu.Items.Add(heading);
+                options = heading.DropDownItems;
+            }
+            foreach (var pane in accounts)
+            {
+                int profile = pane.Options.ProfileSlot;
+                var item = new ToolStripMenuItem($"{pane.DisplayIndex + 1} · {pane.Options.Name}") { Checked = pane.DisplayIndex == current };
+                item.Click += async (_, __) => await SetVisibleAccountAsync(position, profile);
+                options.Add(item);
+            }
+        }
+        menu.Closed += (_, __) => BeginInvoke(new Action(menu.Dispose));
+        menu.Show(toolbar, new Point(accountsButton.Bounds.Left, accountsButton.Bounds.Bottom));
+    }
+
+    internal async Task SetVisibleAccountAsync(int screen, int profile)
+    {
+        if (store.Data.SetVisibleAccount(screen, profile)) await UpdateVisibleAccountsAsync();
+    }
+
+    private async Task UpdateVisibleAccountsAsync()
+    {
         SaveOrShowError();
         RebuildGrid();
         ApplyCurrentZoomToPanes();
-        UpdateToolbarState();
+        RefreshSidebar();
         if (IsHandleCreated)
         {
-            await Task.WhenAll(accounts.Take(count).Select(a => a.StartAsync()));
-            if (echoEnabled)
-                await Task.WhenAll(accounts.Take(count).Select(a => a.SetEchoEnabledAsync(true)));
+            await Task.WhenAll(ActiveAccounts().Select(a => a.StartAsync()));
+            await Task.WhenAll(ActiveAccounts().Select(a => a.SetEchoEnabledAsync(echoEnabled)));
             await lives.SyncAccountsAsync();
         }
         RefreshSidebar();
@@ -304,8 +346,7 @@ internal sealed class MainWindow : Form
 
     internal void ToggleFocusAccount(int accountIndex)
     {
-        int count = store.Data.ScreenCount;
-        if (accountIndex < 0 || accountIndex >= count) return;
+        if (!store.Data.ActiveAccountIndices().Contains(accountIndex)) return;
         if (store.Data.LayoutMode == "focus" && store.Data.FocusedIndex == accountIndex)
         {
             store.Data.LayoutMode = store.Data.LayoutBeforeFocus == "cols" ? "cols" : "grid";
@@ -403,7 +444,7 @@ internal sealed class MainWindow : Form
         store.Data.Ultra = on;
         SaveOrShowError();
         UpdateToolbarState();
-        await Task.WhenAll(accounts.Take(store.Data.ScreenCount).Select(a => a.ApplyUltraAsync(on)));
+        await Task.WhenAll(accounts.Where(a => a.IsStarted).Select(a => a.ApplyUltraAsync(on)));
         RefreshSidebar();
     }
 
@@ -412,7 +453,7 @@ internal sealed class MainWindow : Form
         store.Data.ReduceMotion = reduce;
         SaveOrShowError();
         UpdateToolbarState();
-        await Task.WhenAll(accounts.Take(store.Data.ScreenCount).Select(a => a.ApplyReduceMotionAsync(reduce)));
+        await Task.WhenAll(accounts.Where(a => a.IsStarted).Select(a => a.ApplyReduceMotionAsync(reduce)));
         RefreshSidebar();
     }
 
@@ -422,7 +463,7 @@ internal sealed class MainWindow : Form
         if (on) echoTimer.Start();
         else echoTimer.Stop();
         UpdateToolbarState();
-        await Task.WhenAll(accounts.Take(store.Data.ScreenCount).Select(a => a.SetEchoEnabledAsync(on)));
+        await Task.WhenAll(accounts.Where(a => a.IsStarted).Select(a => a.SetEchoEnabledAsync(on)));
         RefreshSidebar();
     }
 
@@ -432,16 +473,15 @@ internal sealed class MainWindow : Form
         echoBusy = true;
         try
         {
-            int count = store.Data.ScreenCount;
-            for (int i = 0; i < count; i++)
+            var visible = ActiveAccounts().ToArray();
+            foreach (var source in visible.Where(pane => pane.ActiveInGrid && !pane.Options.Off))
             {
-                var clicks = await accounts[i].DrainEchoClicksAsync();
-                if (clicks.Length == 0) continue;
+                var clicks = await source.DrainEchoClicksAsync();
+                if (!source.ActiveInGrid || source.Options.Off || clicks.Length == 0) continue;
                 foreach (var click in clicks)
                 {
-                    var targets = Enumerable.Range(0, count)
-                        .Where(t => t != i && !accounts[t].Options.Off)
-                        .Select(t => accounts[t].ReplayEchoClickAsync(click));
+                    var targets = visible.Where(pane => pane != source && pane.ActiveInGrid && !pane.Options.Off)
+                        .Select(pane => pane.ReplayEchoClickAsync(click));
                     await Task.WhenAll(targets);
                 }
             }
@@ -450,23 +490,29 @@ internal sealed class MainWindow : Form
         finally { echoBusy = false; }
     }
 
-    private void SwapAccounts(int a, int b)
+    private async Task SwapAccountsAsync(int a, int b)
     {
         if (a < 0 || b < 0 || a >= accounts.Length || b >= accounts.Length || a == b) return;
+        if (store.Data.ScreenCount == 2 && store.Data.DualViewProfiles?.Length > 0)
+        {
+            var selected = store.Data.ActiveAccountIndices();
+            if (selected.Contains(a) && selected.Contains(b))
+                await SetVisibleAccountAsync(Array.IndexOf(selected, a), accounts[b].Options.ProfileSlot);
+            return;
+        }
         (store.Data.Accounts[a], store.Data.Accounts[b]) = (store.Data.Accounts[b], store.Data.Accounts[a]);
         (accounts[a], accounts[b]) = (accounts[b], accounts[a]);
         if (store.Data.FocusedIndex == a) store.Data.FocusedIndex = b;
         else if (store.Data.FocusedIndex == b) store.Data.FocusedIndex = a;
 
         for (int i = 0; i < accounts.Length; i++) accounts[i].UpdateSlotIndex(i);
-        SaveOrShowError();
-        RebuildGrid();
-        RefreshSidebar();
+        await UpdateVisibleAccountsAsync();
     }
 
     private void UpdateToolbarState()
     {
         int count = store.Data.ScreenCount;
+        accountsButton.Visible = count <= 2;
         for (int i = 0; i < countButtons.Length; i++)
             if (countButtons[i] != null) countButtons[i].Checked = (i + 1) == count;
 
@@ -502,8 +548,9 @@ internal sealed class MainWindow : Form
 
     private void RebuildGrid()
     {
-        int count = Math.Max(1, Math.Min(Preferences.MaxAccounts, store.Data.ScreenCount));
-        bool isFocus = store.Data.LayoutMode == "focus" && store.Data.FocusedIndex >= 0 && store.Data.FocusedIndex < count;
+        var active = store.Data.ActiveAccountIndices();
+        int count = active.Length;
+        bool isFocus = store.Data.LayoutMode == "focus" && active.Contains(store.Data.FocusedIndex);
         bool isStackedTwo = !isFocus && count == 2 && store.Data.StackedTwo;
         bool useGrid = !isFocus && count >= 3 && store.Data.LayoutMode != "cols";
 
@@ -520,16 +567,12 @@ internal sealed class MainWindow : Form
         for (int r = 0; r < rows; r++) grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / rows));
 
         for (int i = 0; i < accounts.Length; i++)
-        {
-            var pane = accounts[i];
-            bool enabledInDeck = i < count;
-            pane.ActiveInGrid = enabledInDeck;
+            accounts[i].ActiveInGrid = active.Contains(i);
 
-            if (!enabledInDeck)
-            {
-                pane.Visible = false;
-                continue;
-            }
+        for (int position = 0; position < count; position++)
+        {
+            int i = active[position];
+            var pane = accounts[i];
 
             if (isFocus)
             {
@@ -547,16 +590,16 @@ internal sealed class MainWindow : Form
             else if (isStackedTwo)
             {
                 pane.Visible = true;
-                grid.Controls.Add(pane, 0, i);
+                grid.Controls.Add(pane, 0, position);
                 grid.SetColumnSpan(pane, 1);
             }
             else
             {
                 pane.Visible = true;
-                int col = useGrid ? (i % 2) : i;
-                int row = useGrid ? (i / 2) : 0;
+                int col = useGrid ? (position % 2) : position;
+                int row = useGrid ? (position / 2) : 0;
                 grid.Controls.Add(pane, col, row);
-                grid.SetColumnSpan(pane, (useGrid && count == 3 && i == 2) ? 2 : 1);
+                grid.SetColumnSpan(pane, (useGrid && count == 3 && position == 2) ? 2 : 1);
             }
         }
         grid.ResumeLayout(true);
@@ -836,7 +879,7 @@ internal sealed class MainWindow : Form
                 }
                 return;
             case "swap":
-                SwapAccounts(m.side, m.targetSide);
+                _ = SwapAccountsAsync(m.side, m.targetSide);
                 return;
             case "reloadAccount":
                 if (m.side >= 0 && m.side < accounts.Length) _ = accounts[m.side].ReloadAsync();
@@ -873,7 +916,7 @@ internal sealed class MainWindow : Form
                 return;
             case "refreshMarket":
                 _ = EnsureWishlistAsync(true);
-                foreach (var pane in accounts.Take(store.Data.ScreenCount)) _ = pane.RefreshMarketAsync();
+                foreach (var pane in ActiveAccounts()) _ = pane.RefreshMarketAsync();
                 return;
             case "livesToggleAccount":
                 if (m.side >= 0 && m.side < accounts.Length)
@@ -955,7 +998,7 @@ internal sealed class MainWindow : Form
         return list.ToArray();
     }
 
-    private string ExtensionErrors() => string.Join(Environment.NewLine, accounts.Take(store.Data.ScreenCount).Where(a => a.ExtensionError.Length > 0)
+    private string ExtensionErrors() => string.Join(Environment.NewLine, ActiveAccounts().Where(a => a.ExtensionError.Length > 0)
         .Select(a => a.Options.Name + ": " + a.ExtensionError));
 
     private void RefreshSidebar()
@@ -971,11 +1014,11 @@ internal sealed class MainWindow : Form
     {
         if (!CanRefreshSidebar()) return;
         var view = sidebarView;
-        int activeCount = Math.Max(1, Math.Min(Preferences.MaxAccounts, store.Data.ScreenCount));
+        var active = store.Data.ActiveAccountIndices();
         var state = new
         {
             theme = palette.Dark ? "dark" : "light",
-            screenCount = activeCount,
+            screenCount = active.Length,
             layoutMode = store.Data.LayoutMode,
             stackedTwo = store.Data.StackedTwo,
             focusedIndex = store.Data.FocusedIndex,
@@ -988,16 +1031,20 @@ internal sealed class MainWindow : Form
             wishlist = wishlistData,
             update = updater.GetSidebarState(),
             lives = lives.GetStateForSidebar(),
-            accounts = accounts.Take(activeCount).Select((a, idx) => new
+            accounts = active.Select(idx =>
             {
-                index = idx,
-                name = a.Options.Name,
-                off = a.Options.Off,
-                muted = a.Options.Muted,
-                focused = store.Data.LayoutMode == "focus" && store.Data.FocusedIndex == idx,
-                reload = a.Options.AutoReload,
-                options = a.Options,
-                telemetry = a.Telemetry
+                var a = accounts[idx];
+                return new
+                {
+                    index = idx,
+                    name = a.Options.Name,
+                    off = a.Options.Off,
+                    muted = a.Options.Muted,
+                    focused = store.Data.LayoutMode == "focus" && store.Data.FocusedIndex == idx,
+                    reload = a.Options.AutoReload,
+                    options = a.Options,
+                    telemetry = a.Telemetry
+                };
             }).ToArray(),
             addons = store.Data.Addons.Select(a => new
             {
@@ -1102,7 +1149,7 @@ internal sealed class MainWindow : Form
         };
         var reloadAllItem = new ToolStripMenuItem("Recarregar todas as telas", null, async (_, __) =>
         {
-            await Task.WhenAll(accounts.Take(store.Data.ScreenCount).Select(a => a.ReloadAsync()));
+            await Task.WhenAll(ActiveAccounts().Select(a => a.ReloadAsync()));
         });
         var exitItem = new ToolStripMenuItem("Sair completamente", null, (_, __) => ExitApplication());
         trayMenu.Items.AddRange(new ToolStripItem[] { openItem, reloadAllItem, new ToolStripSeparator(), exitItem });

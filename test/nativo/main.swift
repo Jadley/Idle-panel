@@ -195,6 +195,14 @@ final class TestApp: NSObject, NSApplicationDelegate {
         game.start()
         try verifyLiveTabs(game, seed: args[1] == "gravar")
         let left = game.accounts[0], right = game.accounts[1]
+        if args[1] == "validar" {
+            try expect(game.activeAccountIndices == [3, 2], "A seleção de duas telas não foi restaurada")
+            game.setScreenCount(1)
+            try expect(game.activeAccountIndices == [2], "A seleção de tela única não foi restaurada")
+            game.setScreenCount(2)
+            game.setVisibleAccount(screen: 0, profile: left.settings.profileSlot)
+            game.setVisibleAccount(screen: 1, profile: right.settings.profileSlot)
+        }
         game.window.contentView?.layoutSubtreeIfNeeded()
         try expect(left.window === right.window && left.window === game.window &&
                    left.frame.width > 0 && abs(left.frame.width - right.frame.width) <= 1 &&
@@ -274,6 +282,31 @@ final class TestApp: NSObject, NSApplicationDelegate {
             game.toggleLayoutMode()
             game.setScreenCount(2)
             try expect(third.isHidden && fourth.isHidden, "Retorno a duas telas")
+            game.setScreenCount(1)
+            let loadsThird = try await js(third, "sessionStorage.loads")
+            game.setVisibleAccount(screen: 0, profile: third.settings.profileSlot)
+            try expect(game.activeAccountIndices == [2] && !third.isHidden && left.isHidden && right.isHidden,
+                       "A tela única não exibiu somente a conta escolhida")
+            try await sidebarShows(game, "lastState.accounts[0].index === 2 && lastState.lives.accounts[0].side === 2 && document.querySelector('#sessions .session').dataset.side === '2'")
+            let previousMute = third.settings.muted
+            _ = try await game.sidebar.evaluateJavaScript("document.querySelector('#sessions .ctrl-row').children[1].click()")
+            try await sidebarShows(game, "lastState.accounts[0].muted === \(!previousMute)")
+            try expect(third.settings.muted != previousMute && !left.settings.muted, "O som foi alterado na conta errada")
+            game.setScreenCount(2)
+            game.setVisibleAccount(screen: 0, profile: third.settings.profileSlot)
+            game.setVisibleAccount(screen: 1, profile: fourth.settings.profileSlot)
+            game.setVisibleAccount(screen: 0, profile: fourth.settings.profileSlot)
+            try expect(game.activeAccountIndices == [3, 2] && fourth.frame.maxX < third.frame.minX,
+                       "A escolha de uma conta já visível não trocou a posição das duas telas")
+            game.toggleFocus(2)
+            try expect(!third.isHidden && fourth.isHidden && fourth.activeInGrid, "O foco ignorou a conta escolhida em 2T")
+            game.exitFocus()
+            game.setScreenCount(4)
+            try expect(game.activeAccountIndices == [0, 1, 2, 3], "A seleção mudou a ordem da grade")
+            game.setScreenCount(2)
+            try await sidebarShows(game, "lastState.accounts.map(a => a.index).join(',') === '3,2' && lastState.lives.accounts.map(a => a.side).join(',') === '3,2'")
+            try expect(try await js(third, "sessionStorage.loads") == loadsThird, "A troca recarregou a sessão")
+            print("Seleção de tela, foco, ações da barra lateral e sessões preservadas.")
             print("Migração da 0.6.2, quatro perfis, grade e colunas confirmados.")
             let initialVisibility = game.sidebar.isHidden
             game.toggleSidebar()

@@ -71,6 +71,8 @@ public sealed class Preferences
         new SessionOptions { ProfileSlot = 4, Name = "Conta 4" }
     };
     public int ScreenCount { get; set; } = 2;
+    public int[] SingleViewProfiles { get; set; } = Array.Empty<int>();
+    public int[] DualViewProfiles { get; set; } = Array.Empty<int>();
     public string LayoutMode { get; set; } = "grid"; // "grid", "cols", "focus"
     public string LayoutBeforeFocus { get; set; } = "grid";
     public int FocusedIndex { get; set; } = -1;
@@ -95,6 +97,39 @@ public sealed class Preferences
     public bool Sidebar { get; set; } = true;
     public bool HuntImported { get; set; }
     public bool AutoHuntImported { get; set; }
+
+    internal int[] ActiveAccountIndices()
+    {
+        var preferred = ScreenCount switch
+        {
+            1 => SingleViewProfiles,
+            2 => DualViewProfiles,
+            _ => null
+        };
+        return (preferred ?? Array.Empty<int>()).Take(ScreenCount)
+            .Select(profile => Array.FindIndex(Accounts, account => account.ProfileSlot == profile))
+            .Where(index => index >= 0)
+            .Concat(Enumerable.Range(0, Accounts.Length))
+            .Distinct().Take(ScreenCount).ToArray();
+    }
+
+    internal bool SetVisibleAccount(int screen, int profile)
+    {
+        var selected = ActiveAccountIndices();
+        int index = Array.FindIndex(Accounts, account => account.ProfileSlot == profile);
+        if (ScreenCount > 2 || screen < 0 || screen >= selected.Length || index < 0 || selected[screen] == index)
+            return false;
+        int previous = selected[screen];
+        int other = Array.IndexOf(selected, index);
+        selected[screen] = index;
+        if (other >= 0) selected[other] = previous;
+
+        var profiles = selected.Select(i => Accounts[i].ProfileSlot).ToArray();
+        if (ScreenCount == 1) SingleViewProfiles = profiles;
+        else DualViewProfiles = profiles;
+        if (FocusedIndex == previous && other < 0) FocusedIndex = index;
+        return true;
+    }
 
     public static double ClosestZoom(double z)
     {
@@ -151,7 +186,7 @@ internal sealed class LocalStore
         if (Data.ScreenCount < 1 || Data.ScreenCount > Preferences.MaxAccounts) Data.ScreenCount = 2;
         if (Data.LayoutMode != "cols" && Data.LayoutMode != "grid" && Data.LayoutMode != "focus") Data.LayoutMode = "grid";
         if (Data.LayoutBeforeFocus != "cols" && Data.LayoutBeforeFocus != "grid") Data.LayoutBeforeFocus = "grid";
-        if (Data.LayoutMode == "focus" && (Data.FocusedIndex < 0 || Data.FocusedIndex >= Data.ScreenCount))
+        if (Data.LayoutMode == "focus" && !Data.ActiveAccountIndices().Contains(Data.FocusedIndex))
         {
             Data.LayoutMode = Data.LayoutBeforeFocus;
             Data.FocusedIndex = -1;

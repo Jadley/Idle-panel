@@ -17,12 +17,12 @@
 
 ## Baixar
 
-| Plataforma | Requisitos | Estável 0.8.0 | Beta 0.8.4 |
+| Plataforma | Requisitos | Estável 0.8.0 | Beta 0.8.5 |
 | :--- | :--- | :--- | :--- |
 | **macOS** | Apple Silicon (M1 ou posterior), macOS 14+ | [Baixar DMG estável][mac-estavel] | [Baixar DMG beta][mac-beta] |
 | **Windows** | Windows 10 ou 11 x64, .NET Framework 4.8 e WebView2 | [Baixar EXE estável][windows-estavel] | [Baixar EXE beta][windows-beta] |
 
-As páginas das versões trazem as notas e o arquivo `SHA256SUMS.txt`. [Estável 0.8.0][release-estavel] · [Beta 0.8.4][release-beta]
+As páginas das versões trazem as notas e o arquivo `SHA256SUMS.txt`. [Estável 0.8.0][release-estavel] · [Beta 0.8.5][release-beta]
 
 <details>
 <summary><strong>Instalar no Mac</strong></summary>
@@ -59,7 +59,7 @@ As capturas mostram o IdlePanel em execução com sessões e dados simulados.
 
 | Recurso | Onde encontrar |
 | :--- | :--- |
-| **Uma a quatro contas** | Escolha **1T** a **4T** na barra superior. Com três ou quatro contas, organize a janela em grade ou colunas. Cada perfil guarda sua própria sessão. |
+| **Uma a quatro contas** | Escolha **1T** a **4T** na barra superior. Em **1T** e **2T**, use **Contas** para escolher quem aparece em cada tela. Com três ou quatro contas, organize a janela em grade ou colunas. Cada perfil guarda sua própria sessão. |
 | **Alertas e reconexão** | Na aba **Contas**, abra as opções da sessão. Ative alertas e recarga automática ou use **↻** para recarregar aquela conta. |
 | **Mercado e combate** | A barra lateral reúne **Mercado**, **Bolsa/Auto**, **Combate** e **Lives**. A reposição de itens é configurada por conta. |
 | **Foco e aparência** | Amplie uma conta pelo cabeçalho da sessão. O ícone de aparência alterna entre **Sistema**, **Claro** e **Escuro**. |
@@ -126,6 +126,6 @@ O código próprio é licenciado sob [MIT](LICENSE). Consulte os [avisos de terc
 [mac-estavel]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.0/IdlePanel-macOS-Apple-Silicon.dmg
 [windows-estavel]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.0/IdlePanel-Windows-x64-Setup.exe
 [release-estavel]: https://github.com/Jadley/Idle-panel/releases/tag/v0.8.0
-[mac-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.4/IdlePanel-macOS-Apple-Silicon.dmg
-[windows-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.4/IdlePanel-Windows-x64-Setup.exe
-[release-beta]: https://github.com/Jadley/Idle-panel/releases/tag/v0.8.4
+[mac-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.5/IdlePanel-macOS-Apple-Silicon.dmg
+[windows-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.5/IdlePanel-Windows-x64-Setup.exe
+[release-beta]: https://github.com/Jadley/Idle-panel/releases/tag/v0.8.5
