@@ -64,17 +64,39 @@ final class TestApp: NSObject, NSApplicationDelegate {
         let current = ["um", "dois"]
         let live: Set<String> = ["um", "dois"]
         let unchanged = LivesManager.selectLiveSlots(candidates: ["dois", "um"], liveSet: live,
-            statusUnknown: [], choices: ["auto", "auto"], current: current)
+            choices: ["auto", "auto"], retained: current)
         try expect(unchanged.map(\.channel) == current, "A ordem do catálogo trocou as lives em reprodução")
-        let intermittent = LivesManager.selectLiveSlots(candidates: current, liveSet: ["dois"],
-            statusUnknown: ["um"], choices: ["auto", "auto"], current: current)
-        try expect(intermittent.map(\.channel) == current, "Uma falha de consulta interrompeu a live")
-        let fixed = LivesManager.selectLiveSlots(candidates: current, liveSet: live, statusUnknown: [],
-            choices: ["dois", "off"], current: current)
+        var continuity = LiveContinuity()
+        func pick(status: Bool?, playing: Bool = false, now: TimeInterval) -> String {
+            let keep = continuity.retainedChannel("um", choice: "um", status: status, playing: playing,
+                manualTargetAvailable: false, now: now)
+            return LivesManager.selectLiveSlots(candidates: current, liveSet: status == true ? live : ["dois"],
+                choices: ["um", "off"], retained: [keep])[0].channel
+        }
+        try expect(pick(status: true, now: 0) == "um" &&
+                   pick(status: false, now: 20) == "um" &&
+                   pick(status: true, now: 40) == "um", "Um sinal isolado trocou a live fixada")
+        try expect(pick(status: false, now: 60) == "um" &&
+                   pick(status: false, playing: true, now: 125) == "um",
+                   "O catálogo interrompeu um vídeo que avançava")
+        try expect(pick(status: false, now: 150) == "um" &&
+                   pick(status: nil, now: 215) == "um" &&
+                   pick(status: false, now: 250) == "um" &&
+                   pick(status: false, now: 310) == "dois", "A vaga não distinguiu falha de consulta de fim confirmado")
+        let covered = LivesManager.selectLiveSlots(candidates: current, liveSet: live,
+            choices: ["um", "off"], retained: ["dois"])
+        try expect(covered.map(\.channel) == ["dois", ""], "O retorno do fixado interrompeu o reserva")
+        try expect(continuity.retainedChannel("um", choice: "dois", status: true, playing: true,
+            manualTargetAvailable: true, now: 330).isEmpty, "A troca manual não liberou a vaga")
+        let fixed = LivesManager.selectLiveSlots(candidates: current, liveSet: live,
+            choices: ["dois", "off"], retained: ["", "um"])
         try expect(fixed.map(\.channel) == ["dois", ""], "O canal fixado ou a vaga desligada foi ignorado")
-        let ended = LivesManager.selectLiveSlots(candidates: current, liveSet: ["dois"], statusUnknown: [],
-            choices: ["auto", "auto"], current: current)
+        let ended = LivesManager.selectLiveSlots(candidates: current, liveSet: ["dois"],
+            choices: ["auto", "auto"], retained: ["", "dois"])
         try expect(ended.map(\.channel) == ["", "dois"], "Encerrar uma live interrompeu outra vaga")
+        let restored = LivesManager.selectLiveSlots(candidates: ["um", "dois", "tres"], liveSet: ["um", "dois", "tres"],
+            choices: ["auto", "auto"], retained: [], preferred: .init(index: 1, channel: "tres"))
+        try expect(restored.map(\.channel) == ["um", "tres"], "A vaga livre ignorou a última live aberta")
         try expect(LivesManager.decodeLiveStatus(site: "twitch", data: Data(#"{"data":{"user":{"stream":null}}}"#.utf8)) == false &&
                    LivesManager.decodeLiveStatus(site: "twitch", data: Data(#"{"errors":[{"message":"unavailable"}]}"#.utf8)) == nil,
                    "Uma resposta inválida da Twitch foi confundida com canal offline")
@@ -103,6 +125,36 @@ final class TestApp: NSObject, NSApplicationDelegate {
             arguments: ["claim": false], in: nil, contentWorld: .page) as? [String: Any]
         try expect(probe?["t"] as? Double == 42 && probe?["ready"] as? Bool == true,
                    "O monitor confundiu o vídeo auxiliar com a transmissão")
+    }
+
+    func verifyLiveTabs(_ game: GamePanel, seed: Bool) throws {
+        guard let lives = game.sidebar.lives else { throw TestFailure("Central de Lives ausente") }
+        if seed {
+            lives.showLivesWindow(side: 0, mode: "twitch-slot-2")
+            lives.showLivesWindow(side: 0, mode: "kick-slot-2")
+            lives.showLivesWindow(side: 1, mode: "twitch-slot-1")
+        }
+        func controls(side: Int) throws -> (NSWindow, NSSegmentedControl, NSSegmentedControl) {
+            lives.showLivesWindow(side: side, mode: "players")
+            let title = "Central de Lives · \(game.accounts[side].settings.name)"
+            guard let win = NSApp.windows.first(where: { $0.title == title }),
+                  let controls = win.contentView?.subviews.compactMap({ $0 as? NSSegmentedControl }),
+                  controls.count == 2 else { throw TestFailure("Abas da Central de Lives ausentes") }
+            return (win, controls[0], controls[1])
+        }
+        let (first, providers, firstPlayers) = try controls(side: 0)
+        defer { first.orderOut(nil) }
+        try expect(providers.segmentCount == 2 && providers.label(forSegment: 0) == "Twitch" &&
+                   providers.label(forSegment: 1) == "Kick", "A Central não agrupou as lives por provedor")
+        try expect(providers.selectedSegment == 1 && firstPlayers.selectedSegment == 1, "O perfil perdeu a última live")
+        providers.selectedSegment = 0
+        if let action = providers.action { NSApp.sendAction(action, to: providers.target, from: providers) }
+        try expect(firstPlayers.selectedSegment == 1, "A Twitch perdeu a vaga selecionada")
+        providers.selectedSegment = 1
+        if let action = providers.action { NSApp.sendAction(action, to: providers.target, from: providers) }
+        let (second, secondProviders, secondPlayers) = try controls(side: 1)
+        defer { second.orderOut(nil) }
+        try expect(secondProviders.selectedSegment == 0 && secondPlayers.selectedSegment == 0, "A seleção atravessou perfis")
     }
 
     func run() async throws {
@@ -141,6 +193,7 @@ final class TestApp: NSObject, NSApplicationDelegate {
                              retryDelays: [2, 4], extensionDirectory: temp.appendingPathComponent("Extensoes"), defaults: defaults) { self.alerts.append(($0, $1)) }
         panel = game
         game.start()
+        try verifyLiveTabs(game, seed: args[1] == "gravar")
         let left = game.accounts[0], right = game.accounts[1]
         game.window.contentView?.layoutSubtreeIfNeeded()
         try expect(left.window === right.window && left.window === game.window &&

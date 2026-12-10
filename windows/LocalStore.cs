@@ -42,6 +42,7 @@ public sealed class SessionOptions
     public bool LivesEnabled { get; set; }
     public string[] TwitchSlotChoices { get; set; } = { "auto", "auto" };
     public string[] KickSlotChoices { get; set; } = { "auto", "auto" };
+    public LiveViewerSelection LiveView { get; set; } = new LiveViewerSelection();
     public string AutoRedeemTwitch { get; set; } = ""; // "", "xp", "capture", "lure"
     public string AutoRedeemKick { get; set; } = "";   // "", "xp", "capture", "lure"
 }
@@ -142,6 +143,7 @@ internal sealed class LocalStore
             if (acc.GoldFloor < 0) acc.GoldFloor = 0;
             if (acc.TwitchSlotChoices == null || acc.TwitchSlotChoices.Length == 0) acc.TwitchSlotChoices = new[] { "auto", "auto" };
             if (acc.KickSlotChoices == null || acc.KickSlotChoices.Length == 0) acc.KickSlotChoices = new[] { "auto", "auto" };
+            acc.LiveView ??= new LiveViewerSelection();
             acc.AutoRedeemTwitch ??= "";
             acc.AutoRedeemKick ??= "";
         }

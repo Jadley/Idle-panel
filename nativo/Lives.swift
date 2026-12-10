@@ -117,6 +117,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         var lastChestClicks = 0
         var lastVideoTime: Double = -1
         var stalledSince: TimeInterval?
+        var continuity = LiveContinuity()
         var webView: WKWebView?
 
         init(site: String, slotIndex: Int) {
@@ -159,11 +160,14 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
     }
 
+    @MainActor
     private final class AccountRuntime {
         weak var pane: AccountPane?
         var window: NSWindow?
-        var tabSwitcher: NSSegmentedControl?
+        var providerTabs: NSSegmentedControl?
+        var playerTabs: NSSegmentedControl?
         var contentHost: NSView?
+        var selection: LiveViewerSelection
         var twitchLoginView: WKWebView?
         var kickLoginView: WKWebView?
         var audibleLogin: Int?
@@ -177,9 +181,13 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         var points: [ChannelPointsStatus] = []
         var initialized = false
 
-        init(pane: AccountPane) {
+        init(pane: AccountPane, selection: LiveViewerSelection) {
             self.pane = pane
+            self.selection = selection
         }
+
+        var selectedSite: String { providerTabs?.selectedSegment == 1 ? "kick" : "twitch" }
+        func slots(for site: String) -> [LiveSlot] { site == "kick" ? kickSlots : twitchSlots }
     }
 
     private let defaults: UserDefaults
@@ -309,7 +317,8 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private func runtime(for pane: AccountPane) -> AccountRuntime {
         let key = ObjectIdentifier(pane)
         if let existing = runtimes[key] { return existing }
-        let created = AccountRuntime(pane: pane)
+        let selection = LiveViewerSelection.load(from: defaults, profile: pane.settings.profileSlot)
+        let created = AccountRuntime(pane: pane, selection: selection)
         runtimes[key] = created
         return created
     }
@@ -415,23 +424,27 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         let root = NSView()
         win.contentView = root
 
-        let seg = NSSegmentedControl(labels: [
-            "Entrar Twitch", "Entrar Kick",
-            "Twitch Vaga 1", "Twitch Vaga 2",
-            "Kick Vaga 1", "Kick Vaga 2"
-        ], trackingMode: .selectOne, target: self, action: #selector(liveTabChanged(_:)))
-        seg.selectedSegment = 0
-        seg.translatesAutoresizingMaskIntoConstraints = false
+        let providers = NSSegmentedControl(labels: ["Twitch", "Kick"], trackingMode: .selectOne,
+            target: self, action: #selector(liveProviderChanged(_:)))
+        providers.setAccessibilityLabel("Provedor da live")
+        providers.translatesAutoresizingMaskIntoConstraints = false
+        let players = NSSegmentedControl(labels: ["Vaga 1", "Vaga 2", "Entrar"], trackingMode: .selectOne,
+            target: self, action: #selector(livePlayerChanged(_:)))
+        players.setAccessibilityLabel("Player da live")
+        players.translatesAutoresizingMaskIntoConstraints = false
 
         let host = NSView()
         host.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(seg)
+        root.addSubview(providers)
+        root.addSubview(players)
         root.addSubview(host)
 
         NSLayoutConstraint.activate([
-            seg.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
-            seg.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            host.topAnchor.constraint(equalTo: seg.bottomAnchor, constant: 8),
+            providers.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
+            providers.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            players.topAnchor.constraint(equalTo: providers.bottomAnchor, constant: 6),
+            players.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            host.topAnchor.constraint(equalTo: players.bottomAnchor, constant: 8),
             host.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             host.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             host.bottomAnchor.constraint(equalTo: root.bottomAnchor)
@@ -449,9 +462,9 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             allViews.append(pv)
         }
 
-        for (idx, wv) in allViews.enumerated() {
+        for wv in allViews {
             wv.translatesAutoresizingMaskIntoConstraints = false
-            wv.isHidden = (idx != 0)
+            wv.isHidden = true
             host.addSubview(wv)
             NSLayoutConstraint.activate([
                 wv.topAnchor.constraint(equalTo: host.topAnchor),
@@ -462,29 +475,65 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
 
         rt.window = win
-        rt.tabSwitcher = seg
+        rt.providerTabs = providers
+        rt.playerTabs = players
         rt.contentHost = host
     }
 
-    @objc private func liveTabChanged(_ sender: NSSegmentedControl) {
-        guard let rt = runtimes.values.first(where: { $0.tabSwitcher === sender }),
-              let host = rt.contentHost else { return }
-        let idx = sender.selectedSegment
-        for (i, sub) in host.subviews.enumerated() {
-            sub.isHidden = (i != idx)
+    @objc private func liveProviderChanged(_ sender: NSSegmentedControl) {
+        guard let rt = runtimes.values.first(where: { $0.providerTabs === sender }) else { return }
+        selectLiveView(rt, site: rt.selectedSite)
+    }
+
+    @objc private func livePlayerChanged(_ sender: NSSegmentedControl) {
+        guard let rt = runtimes.values.first(where: { $0.playerTabs === sender }) else { return }
+        selectLiveView(rt, site: rt.selectedSite, index: sender.selectedSegment)
+    }
+
+    private func updatePlayerTitles(_ rt: AccountRuntime) {
+        for slot in rt.slots(for: rt.selectedSite) {
+            let label = slot.channel.isEmpty ? "Vaga \(slot.slotIndex + 1)" : slot.channel
+            if rt.playerTabs?.label(forSegment: slot.slotIndex) != label {
+                rt.playerTabs?.setLabel(label, forSegment: slot.slotIndex)
+            }
         }
-        if idx == 0, let wv = rt.twitchLoginView, wv.url == nil {
-            wv.load(URLRequest(url: URL(string: "https://www.twitch.tv/login")!))
-        } else if idx == 1, let wv = rt.kickLoginView, wv.url == nil {
-            wv.load(URLRequest(url: URL(string: "https://kick.com")!))
+    }
+
+    private func rememberLiveView(_ rt: AccountRuntime, site: String, slot: LiveSlot) {
+        guard let profile = rt.pane?.settings.profileSlot else { return }
+        let old = rt.selection
+        rt.selection.remember(site: site, index: slot.slotIndex, channel: slot.channel)
+        if rt.selection != old { rt.selection.save(to: defaults, profile: profile) }
+    }
+
+    private func selectLiveView(_ rt: AccountRuntime, site: String, index: Int? = nil) {
+        let slots = rt.slots(for: site)
+        let selected = index ?? rt.selection.player(for: site).index(in: slots.map(\.channel))
+        rt.providerTabs?.selectedSegment = site == "kick" ? 1 : 0
+        rt.playerTabs?.selectedSegment = selected
+        let view: WKWebView?
+        if selected == 2 {
+            view = site == "kick" ? rt.kickLoginView : rt.twitchLoginView
+            let loginURL = site == "kick" ? "https://kick.com" : "https://www.twitch.tv/login"
+            if let view, view.url == nil, !view.isLoading, let url = URL(string: loginURL) {
+                view.load(URLRequest(url: url))
+            }
+        } else if slots.indices.contains(selected) {
+            view = slots[selected].webView
+            rememberLiveView(rt, site: site, slot: slots[selected])
+        } else {
+            return
         }
+        for sub in rt.contentHost?.subviews ?? [] {
+            sub.isHidden = sub !== view
+        }
+        updatePlayerTitles(rt)
         updateLoginPlayback(rt)
     }
 
     private func updateLoginPlayback(_ rt: AccountRuntime) {
         let visible = !NSApp.isHidden && rt.window?.isVisible == true && rt.window?.isMiniaturized == false
-        let selected = rt.tabSwitcher?.selectedSegment ?? -1
-        let next = visible && (0...1).contains(selected) ? selected : nil
+        let next = visible && rt.playerTabs?.selectedSegment == 2 ? rt.providerTabs?.selectedSegment : nil
         guard rt.audibleLogin != next else { return }
         func loginView(_ index: Int) -> WKWebView? {
             index == 0 ? rt.twitchLoginView : rt.kickLoginView
@@ -530,21 +579,15 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         let rt = runtime(for: pane)
         ensureRuntimeInitialized(rt, pane: pane)
         rt.window?.title = "Central de Lives · \(pane.settings.name)"
-        let targetIdx: Int
         switch mode {
-        case "twitch-login": targetIdx = 0
-        case "kick-login": targetIdx = 1
-        case "twitch-slot-1": targetIdx = 2
-        case "twitch-slot-2": targetIdx = 3
-        case "kick-slot-1": targetIdx = 4
-        case "kick-slot-2": targetIdx = 5
-        default:
-            let slots = rt.twitchSlots + rt.kickSlots
-            targetIdx = 2 + (slots.firstIndex(where: { $0.playing })
-                ?? slots.firstIndex(where: { !$0.channel.isEmpty }) ?? 0)
+        case "twitch-login": selectLiveView(rt, site: "twitch", index: 2)
+        case "kick-login": selectLiveView(rt, site: "kick", index: 2)
+        case "twitch-slot-1": selectLiveView(rt, site: "twitch", index: 0)
+        case "twitch-slot-2": selectLiveView(rt, site: "twitch", index: 1)
+        case "kick-slot-1": selectLiveView(rt, site: "kick", index: 0)
+        case "kick-slot-2": selectLiveView(rt, site: "kick", index: 1)
+        default: selectLiveView(rt, site: rt.selection.site)
         }
-        rt.tabSwitcher?.selectedSegment = targetIdx
-        if let seg = rt.tabSwitcher { liveTabChanged(seg) }
         rt.window?.makeKeyAndOrderFront(nil)
         updateLoginPlayback(rt)
         NSApp.activate(ignoringOtherApps: true)
@@ -597,7 +640,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private func channelLiveStatus(site: String, channel: String) async -> Bool? {
         let officials = site == "twitch" ? officialTwitch : officialKick
         if let known = officials.first(where: { $0.channel.caseInsensitiveCompare(channel) == .orderedSame }) {
-            return known.active && known.live
+            return known.live
         }
         let key = "\(site):\(channel.lowercased())"
         if let cached = liveCache[key], Date().timeIntervalSince(cached.at) < 55 {
@@ -640,61 +683,59 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         return (stream?["is_live"] as? Bool) ?? (json["is_live"] as? Bool)
     }
 
-    private func pickSlotTargets(site: String, choices: [String], current: [String]) async -> [(channel: String, reason: String)] {
+    private func pickSlotTargets(_ rt: AccountRuntime, site: String, choices: [String]) async -> [(channel: String, reason: String)] {
+        let slots = rt.slots(for: site)
         let candidates = candidateChannels(site: site)
-        var liveSet = Set<String>()
-        var statusUnknown = Set<String>()
-        for c in candidates {
-            if let live = await channelLiveStatus(site: site, channel: c) {
-                if live { liveSet.insert(c) }
-            } else {
-                statusUnknown.insert(c)
-            }
+        var statuses: [String: Bool] = [:]
+        for channel in candidates { statuses[channel] = await channelLiveStatus(site: site, channel: channel) }
+        for slot in slots where !slot.channel.isEmpty && !candidates.contains(slot.channel) {
+            statuses[slot.channel] = await channelLiveStatus(site: site, channel: slot.channel)
         }
-        return Self.selectLiveSlots(candidates: candidates, liveSet: liveSet, statusUnknown: statusUnknown,
-                                    choices: choices, current: current)
+        let liveSet = Set(candidates.filter { statuses[$0] == true })
+        let choices = Self.normalizedChoices(choices)
+        let now = ProcessInfo.processInfo.systemUptime
+        let retained = slots.enumerated().map { index, slot in
+            let choice = choices[index]
+            let manualTargetAvailable = liveSet.contains(choice) && !slots.contains { $0.channel == choice }
+            return slot.continuity.retainedChannel(slot.channel, choice: choice, status: statuses[slot.channel],
+                playing: slot.playing, manualTargetAvailable: manualTargetAvailable, now: now)
+        }
+        return Self.selectLiveSlots(candidates: candidates, liveSet: liveSet, choices: choices,
+            retained: retained, preferred: rt.selection.player(for: site))
     }
 
-    static func selectLiveSlots(candidates: [String], liveSet: Set<String>, statusUnknown: Set<String>,
-                                choices: [String], current: [String]) -> [(channel: String, reason: String)] {
-        let normalized = [
-            choices.indices.contains(0) ? choices[0].lowercased() : "auto",
-            choices.indices.contains(1) ? choices[1].lowercased() : "auto"
-        ]
-        var result = [("", ""), ("", "")]
-        var used = Set<String>()
-        func fallbackReason(_ choice: String, _ channel: String) -> String {
-            choice == "auto" || choice.isEmpty ? "auto" : "\(choice) offline -> \(channel)"
+    private static func normalizedChoices(_ choices: [String]) -> [String] {
+        (0..<2).map { index in
+            guard choices.indices.contains(index) else { return "auto" }
+            let value = choices[index].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return value.isEmpty ? "auto" : value
         }
+    }
 
-        for i in 0..<2 {
-            let c = normalized[i]
-            if c == "off" { result[i] = ("", "desligada") }
-            else if c != "auto" && !c.isEmpty && (liveSet.contains(c) ||
-                (current.contains(c) && statusUnknown.contains(c))), used.insert(c).inserted {
-                result[i] = (c, "fixado")
+    static func selectLiveSlots(candidates: [String], liveSet: Set<String>, choices: [String],
+                                retained: [String], preferred: LiveViewerSelection.Player? = nil) -> [(channel: String, reason: String)] {
+        let choices = normalizedChoices(choices)
+        var channels = ["", ""]
+        var used: Set<String> = []
+        func reserve(_ channel: String, at index: Int) {
+            if choices[index] != "off", channels[index].isEmpty, !channel.isEmpty, used.insert(channel).inserted {
+                channels[index] = channel
             }
         }
-        // Uma mudança na audiência não deve interromper um canal já atribuído.
-        for i in 0..<2 where normalized[i] != "off" && result[i].0.isEmpty && current.indices.contains(i) {
-            let channel = current[i]
-            if (liveSet.contains(channel) || statusUnknown.contains(channel)), used.insert(channel).inserted {
-                result[i] = (channel, fallbackReason(normalized[i], channel))
-            }
+        for i in 0..<2 where retained.indices.contains(i) { reserve(retained[i], at: i) }
+        for i in 0..<2 where liveSet.contains(choices[i]) { reserve(choices[i], at: i) }
+        if let preferred, channels.indices.contains(preferred.index), liveSet.contains(preferred.channel) {
+            reserve(preferred.channel, at: preferred.index)
         }
-        for i in 0..<2 {
-            let c = normalized[i]
-            if c == "off" || !result[i].0.isEmpty { continue }
-            if let nextLive = candidates.first(where: { liveSet.contains($0) && !used.contains($0) }) {
-                used.insert(nextLive)
-                result[i] = (nextLive, fallbackReason(c, nextLive))
-            } else if c != "auto" && !c.isEmpty {
-                result[i] = ("", "\(c) offline")
-            } else {
-                result[i] = ("", "nenhum ao vivo")
-            }
+        for i in 0..<2 where choices[i] != "off" && channels[i].isEmpty {
+            if let next = candidates.first(where: { liveSet.contains($0) && !used.contains($0) }) { reserve(next, at: i) }
         }
-        return result
+        return zip(choices, channels).map { choice, channel in
+            if choice == "off" { return ("", "desligada") }
+            if channel.isEmpty { return ("", "nenhum ao vivo") }
+            if channel == choice { return (channel, "fixado") }
+            return (channel, choice == "auto" ? "auto" : "cobrindo \(choice)")
+        }
     }
 
     private func assignPlayers(_ rt: AccountRuntime, site: String, targets: [(channel: String, reason: String)]) {
@@ -704,6 +745,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             slot.reason = target.reason
             if slot.channel.caseInsensitiveCompare(target.channel) == .orderedSame { continue }
             slot.channel = target.channel
+            slot.continuity.channelChanged()
             slot.resetPlayback()
             guard let wv = slot.webView else { continue }
             if slot.channel.isEmpty {
@@ -714,6 +756,13 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             } else {
                 let u = "https://player.kick.com/\(slot.channel)"
                 if let url = URL(string: u) { wv.load(URLRequest(url: url)) }
+            }
+        }
+        if rt.selectedSite == site {
+            updatePlayerTitles(rt)
+            if rt.window?.isVisible == true, let selected = rt.playerTabs?.selectedSegment,
+               slots.indices.contains(selected), !slots[selected].channel.isEmpty {
+                rememberLiveView(rt, site: site, slot: slots[selected])
             }
         }
     }
@@ -748,10 +797,8 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             let rt = runtime(for: pane)
             ensureRuntimeInitialized(rt, pane: pane)
             await refreshLoginStatus(rt, pane: pane)
-            let twTargets = await pickSlotTargets(site: "twitch", choices: pane.settings.twitchSlotChoices,
-                                                  current: rt.twitchSlots.map(\.channel))
-            let kkTargets = await pickSlotTargets(site: "kick", choices: pane.settings.kickSlotChoices,
-                                                  current: rt.kickSlots.map(\.channel))
+            let twTargets = await pickSlotTargets(rt, site: "twitch", choices: pane.settings.twitchSlotChoices)
+            let kkTargets = await pickSlotTargets(rt, site: "kick", choices: pane.settings.kickSlotChoices)
             guard !pane.settings.off && pane.settings.livesEnabled, i < getScreenCount() else { continue }
             assignPlayers(rt, site: "twitch", targets: twTargets)
             assignPlayers(rt, site: "kick", targets: kkTargets)
