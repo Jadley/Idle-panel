@@ -24,7 +24,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     ]
     """
 
-    private static let visibleAndMuteJs = """
+    static let visibleAndMuteJs = """
     (() => {
       if (window.__ipLiveHook) return;
       window.__ipLiveHook = true;
@@ -39,14 +39,36 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
       } catch {}
 
-      const enforceVideo = () => {
-        for (const m of document.querySelectorAll('video, audio')) {
-          try {
-            m.muted = true;
-            m.volume = 0;
-            if (m.tagName === 'VIDEO' && m.paused && m.readyState >= 2) m.play().catch(() => {});
-          } catch {}
+      const media = HTMLMediaElement.prototype;
+      for (const [name, value] of [['muted', true], ['volume', 0]]) {
+        const property = Object.getOwnPropertyDescriptor(media, name);
+        if (property?.configurable && property.set) {
+          Object.defineProperty(media, name, { ...property, set() { property.set.call(this, value); } });
         }
+      }
+      const silence = m => {
+        if (!m.muted) m.muted = true;
+        if (m.volume !== 0) m.volume = 0;
+      };
+      const play = media.play;
+      media.play = function (...args) {
+        silence(this);
+        return play.apply(this, args);
+      };
+      for (const type of ['loadstart', 'play', 'volumechange']) {
+        addEventListener(type, e => {
+          if (e.target instanceof HTMLMediaElement) silence(e.target);
+        }, true);
+      }
+
+      window.__ipLiveVideo = () => {
+        const videos = Array.from(document.querySelectorAll('video'));
+        return videos.find(v => !v.paused && !v.ended && v.readyState >= 2)
+            || videos.find(v => !v.ended && v.readyState >= 2);
+      };
+      const enforceVideo = () => {
+        const video = window.__ipLiveVideo();
+        if (video?.paused) video.play().catch(() => {});
         for (const b of document.querySelectorAll('button')) {
           const txt = ((b.textContent || '') + ' ' + (b.getAttribute('aria-label') || '')).toLowerCase();
           if (txt.includes('start watching') || txt.includes('começar a assistir') || txt.includes('assistir transmissão')) {
@@ -76,6 +98,14 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     })();
     """
 
+    static let playbackProbeJs = """
+    window.__ipClaimChest = claim;
+    const video = window.__ipLiveVideo?.();
+    const playing = !!video && !video.paused;
+    return { t: playing ? Number(video.currentTime) : -1, ready: playing,
+             claims: Number(window.__ipChestClaims || 0) };
+    """
+
     final class LiveSlot {
         let site: String
         let slotIndex: Int
@@ -86,7 +116,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         var generation = 0
         var lastChestClicks = 0
         var lastVideoTime: Double = -1
-        var stalls = 0
+        var stalledSince: TimeInterval?
         var webView: WKWebView?
 
         init(site: String, slotIndex: Int) {
@@ -105,7 +135,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             checked = false
             lastVideoTime = -1
             lastChestClicks = 0
-            stalls = 0
+            stalledSince = nil
         }
     }
 
@@ -136,6 +166,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         var contentHost: NSView?
         var twitchLoginView: WKWebView?
         var kickLoginView: WKWebView?
+        var audibleLogin: Int?
         let twitchSlots = [LiveSlot(site: "twitch", slotIndex: 0), LiveSlot(site: "twitch", slotIndex: 1)]
         let kickSlots = [LiveSlot(site: "kick", slotIndex: 0), LiveSlot(site: "kick", slotIndex: 1)]
         var twitchLogged = false
@@ -159,12 +190,14 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private var ruleList: WKContentRuleList?
     private var officialTwitch: [OfficialStreamerInfo] = []
     private var officialKick: [OfficialStreamerInfo] = []
-    private var liveCache: [String: (live: Bool, at: Date)] = [:]
+    private var liveCache: [String: (live: Bool?, at: Date)] = [:]
     private var redeemLog: [String] = []
     private var watchdogTimer: Timer?
     private var pointsTimer: Timer?
     private var busyWatchdog = false
     private var busyPoints = false
+    private var syncingAccounts = false
+    private var syncRequested = false
     private let logFileURL: URL
     private let pointsHistory: HistoricoPontosLives
 
@@ -197,6 +230,10 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         self.logFileURL = appSupport.appendingPathComponent("resgates.log")
         self.pointsHistory = HistoricoPontosLives(arquivo: appSupport.appendingPathComponent("variacoes-lives.json"))
         super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshLoginPlaybackVisibility),
+                                               name: NSApplication.didHideNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshLoginPlaybackVisibility),
+                                               name: NSApplication.didUnhideNotification, object: nil)
         loadRedeemLog()
         compileAdBlockRules()
     }
@@ -239,7 +276,11 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
 
     func start() {
         let wd = Timer(timeInterval: 20, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.runWatchdogCycle() }
+            Task { @MainActor in
+                guard let self else { return }
+                if !self.syncingAccounts { Task { await self.syncAccounts() } }
+                await self.runWatchdogCycle()
+            }
         }
         RunLoop.main.add(wd, forMode: .common)
         watchdogTimer = wd
@@ -274,42 +315,35 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     }
 
     func updateOfficialStreamers(twitch: [[String: Any]], kick: [[String: Any]]) {
-        var changed = false
-        if !twitch.isEmpty {
-            officialTwitch = twitch.compactMap { d in
-                guard let ch = (d["channel"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !ch.isEmpty else { return nil }
-                return OfficialStreamerInfo(
-                    channel: ch,
-                    name: (d["name"] as? String) ?? ch,
-                    live: (d["live"] as? Bool) ?? false,
-                    active: (d["active"] as? Bool) ?? true,
-                    viewers: (d["viewers"] as? Int) ?? 0
-                )
-            }
-            changed = true
-        }
-        if !kick.isEmpty {
-            officialKick = kick.compactMap { d in
-                guard let ch = (d["channel"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !ch.isEmpty else { return nil }
-                return OfficialStreamerInfo(
-                    channel: ch,
-                    name: (d["name"] as? String) ?? ch,
-                    live: (d["live"] as? Bool) ?? false,
-                    active: (d["active"] as? Bool) ?? true,
-                    viewers: (d["viewers"] as? Int) ?? 0
-                )
-            }
-            changed = true
-        }
-        if changed {
+        let twitchChanged = Self.updateStreamerList(twitch, current: &officialTwitch)
+        let kickChanged = Self.updateStreamerList(kick, current: &officialKick)
+        if twitchChanged || kickChanged {
             Task { await syncAccounts() }
         }
+    }
+
+    private static func updateStreamerList(_ data: [[String: Any]], current: inout [OfficialStreamerInfo]) -> Bool {
+        guard !data.isEmpty else { return false }
+        let next = data.compactMap { entry -> OfficialStreamerInfo? in
+            guard let channel = (entry["channel"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                  !channel.isEmpty else { return nil }
+            return OfficialStreamerInfo(channel: channel, name: (entry["name"] as? String) ?? channel,
+                                       live: (entry["live"] as? Bool) ?? false,
+                                       active: (entry["active"] as? Bool) ?? true,
+                                       viewers: (entry["viewers"] as? Int) ?? 0)
+        }
+        // A contagem de espectadores fica disponível para o próximo ciclo do monitor.
+        let changed = !current.elementsEqual(next) { a, b in
+            a.channel == b.channel && a.live == b.live && a.active == b.active
+        }
+        current = next
+        return changed
     }
 
     private func makeLiveWebView(store: WKWebsiteDataStore, mutedPlayer: Bool) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = store
-        cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.mediaTypesRequiringUserActionForPlayback = mutedPlayer ? [] : .all
         if mutedPlayer {
             cfg.userContentController.addUserScript(
                 WKUserScript(source: Self.visibleAndMuteJs, injectionTime: .atDocumentStart, forMainFrameOnly: false)
@@ -321,6 +355,8 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         let wv = WKWebView(frame: .zero, configuration: cfg)
         if mutedPlayer {
             wv.navigationDelegate = self
+        } else {
+            wv.setAllMediaPlaybackSuspended(true, completionHandler: nil)
         }
         wv.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15"
         return wv
@@ -442,10 +478,45 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         } else if idx == 1, let wv = rt.kickLoginView, wv.url == nil {
             wv.load(URLRequest(url: URL(string: "https://kick.com")!))
         }
+        updateLoginPlayback(rt)
+    }
+
+    private func updateLoginPlayback(_ rt: AccountRuntime) {
+        let visible = !NSApp.isHidden && rt.window?.isVisible == true && rt.window?.isMiniaturized == false
+        let selected = rt.tabSwitcher?.selectedSegment ?? -1
+        let next = visible && (0...1).contains(selected) ? selected : nil
+        guard rt.audibleLogin != next else { return }
+        func loginView(_ index: Int) -> WKWebView? {
+            index == 0 ? rt.twitchLoginView : rt.kickLoginView
+        }
+        if let previous = rt.audibleLogin {
+            loginView(previous)?.setAllMediaPlaybackSuspended(true, completionHandler: nil)
+        }
+        if let next {
+            loginView(next)?.setAllMediaPlaybackSuspended(false, completionHandler: nil)
+        }
+        rt.audibleLogin = next
+    }
+
+    @objc private func refreshLoginPlaybackVisibility(_ notification: Notification) {
+        for rt in runtimes.values { updateLoginPlayback(rt) }
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow,
+              let rt = runtimes.values.first(where: { $0.window === win }) else { return }
+        updateLoginPlayback(rt)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        windowDidMiniaturize(notification)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         sender.orderOut(nil)
+        if let rt = runtimes.values.first(where: { $0.window === sender }) {
+            updateLoginPlayback(rt)
+        }
         Task {
             await syncAccounts()
         }
@@ -475,6 +546,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         rt.tabSwitcher?.selectedSegment = targetIdx
         if let seg = rt.tabSwitcher { liveTabChanged(seg) }
         rt.window?.makeKeyAndOrderFront(nil)
+        updateLoginPlayback(rt)
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -522,56 +594,92 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
         return list
     }
 
-    private func isChannelLive(site: String, channel: String) async -> Bool {
+    private func channelLiveStatus(site: String, channel: String) async -> Bool? {
         let officials = site == "twitch" ? officialTwitch : officialKick
         if let known = officials.first(where: { $0.channel.caseInsensitiveCompare(channel) == .orderedSame }) {
-            return known.live
+            return known.active && known.live
         }
         let key = "\(site):\(channel.lowercased())"
         if let cached = liveCache[key], Date().timeIntervalSince(cached.at) < 55 {
             return cached.live
         }
-        var live = false
+        var request: URLRequest
         if site == "twitch", let url = URL(string: "https://gql.twitch.tv/gql") {
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.setValue(Self.twitchWebClientId, forHTTPHeaderField: "Client-Id")
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request = URLRequest(url: url, timeoutInterval: 6)
+            request.httpMethod = "POST"
+            request.setValue(Self.twitchWebClientId, forHTTPHeaderField: "Client-Id")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             let body: [String: Any] = ["query": "query($l:String!){user(login:$l){stream{id}}}", "variables": ["l": channel.lowercased()]]
-            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-            if let (data, _) = try? await URLSession.shared.data(for: req),
-               let text = String(data: data, encoding: .utf8) {
-                live = text.contains("\"stream\":{\"id\"")
-            }
+            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         } else if site == "kick", let url = URL(string: "https://kick.com/api/v2/channels/\(channel.lowercased())") {
-            if let (data, _) = try? await URLSession.shared.data(from: url),
-               let text = String(data: data, encoding: .utf8) {
-                live = text.contains("\"is_live\":true")
-            }
+            request = URLRequest(url: url, timeoutInterval: 6)
+        } else {
+            return nil
+        }
+        var live: Bool?
+        if let (data, response) = try? await URLSession.shared.data(for: request),
+           let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+            live = Self.decodeLiveStatus(site: site, data: data)
         }
         liveCache[key] = (live, Date())
         return live
     }
 
-    private func pickSlotTargets(site: String, choices: [String]) async -> [(channel: String, reason: String)] {
+    static func decodeLiveStatus(site: String, data: Data) -> Bool? {
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        if site == "twitch" {
+            guard (json["errors"] as? [Any])?.isEmpty != false,
+                  let payload = json["data"] as? [String: Any] else { return nil }
+            if payload["user"] is NSNull { return false }
+            guard let user = payload["user"] as? [String: Any], let stream = user["stream"] else { return nil }
+            if stream is NSNull { return false }
+            return (stream as? [String: Any])?["id"] is String ? true : nil
+        }
+        if json["livestream"] is NSNull { return false }
+        let stream = json["livestream"] as? [String: Any]
+        return (stream?["is_live"] as? Bool) ?? (json["is_live"] as? Bool)
+    }
+
+    private func pickSlotTargets(site: String, choices: [String], current: [String]) async -> [(channel: String, reason: String)] {
         let candidates = candidateChannels(site: site)
         var liveSet = Set<String>()
+        var statusUnknown = Set<String>()
         for c in candidates {
-            if await isChannelLive(site: site, channel: c) { liveSet.insert(c) }
+            if let live = await channelLiveStatus(site: site, channel: c) {
+                if live { liveSet.insert(c) }
+            } else {
+                statusUnknown.insert(c)
+            }
         }
+        return Self.selectLiveSlots(candidates: candidates, liveSet: liveSet, statusUnknown: statusUnknown,
+                                    choices: choices, current: current)
+    }
+
+    static func selectLiveSlots(candidates: [String], liveSet: Set<String>, statusUnknown: Set<String>,
+                                choices: [String], current: [String]) -> [(channel: String, reason: String)] {
         let normalized = [
             choices.indices.contains(0) ? choices[0].lowercased() : "auto",
             choices.indices.contains(1) ? choices[1].lowercased() : "auto"
         ]
         var result = [("", ""), ("", "")]
         var used = Set<String>()
+        func fallbackReason(_ choice: String, _ channel: String) -> String {
+            choice == "auto" || choice.isEmpty ? "auto" : "\(choice) offline -> \(channel)"
+        }
 
         for i in 0..<2 {
             let c = normalized[i]
             if c == "off" { result[i] = ("", "desligada") }
-            else if c != "auto" && !c.isEmpty && liveSet.contains(c) && !used.contains(c) {
-                used.insert(c)
+            else if c != "auto" && !c.isEmpty && (liveSet.contains(c) ||
+                (current.contains(c) && statusUnknown.contains(c))), used.insert(c).inserted {
                 result[i] = (c, "fixado")
+            }
+        }
+        // Uma mudança na audiência não deve interromper um canal já atribuído.
+        for i in 0..<2 where normalized[i] != "off" && result[i].0.isEmpty && current.indices.contains(i) {
+            let channel = current[i]
+            if (liveSet.contains(channel) || statusUnknown.contains(channel)), used.insert(channel).inserted {
+                result[i] = (channel, fallbackReason(normalized[i], channel))
             }
         }
         for i in 0..<2 {
@@ -579,7 +687,7 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             if c == "off" || !result[i].0.isEmpty { continue }
             if let nextLive = candidates.first(where: { liveSet.contains($0) && !used.contains($0) }) {
                 used.insert(nextLive)
-                result[i] = (nextLive, c == "auto" || c.isEmpty ? "auto" : "\(c) offline -> \(nextLive)")
+                result[i] = (nextLive, fallbackReason(c, nextLive))
             } else if c != "auto" && !c.isEmpty {
                 result[i] = ("", "\(c) offline")
             } else {
@@ -611,6 +719,20 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
     }
 
     func syncAccounts() async {
+        if syncingAccounts {
+            syncRequested = true
+            return
+        }
+        syncingAccounts = true
+        defer { syncingAccounts = false }
+        repeat {
+            syncRequested = false
+            await reconcileAccounts()
+        } while syncRequested
+        onStateChanged()
+    }
+
+    private func reconcileAccounts() async {
         let panes = getAccounts()
         let activeCount = max(1, min(panes.count, getScreenCount()))
         for (i, pane) in panes.enumerated() {
@@ -626,20 +748,20 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
             let rt = runtime(for: pane)
             ensureRuntimeInitialized(rt, pane: pane)
             await refreshLoginStatus(rt, pane: pane)
-            let twTargets = await pickSlotTargets(site: "twitch", choices: pane.settings.twitchSlotChoices)
-            let kkTargets = await pickSlotTargets(site: "kick", choices: pane.settings.kickSlotChoices)
+            let twTargets = await pickSlotTargets(site: "twitch", choices: pane.settings.twitchSlotChoices,
+                                                  current: rt.twitchSlots.map(\.channel))
+            let kkTargets = await pickSlotTargets(site: "kick", choices: pane.settings.kickSlotChoices,
+                                                  current: rt.kickSlots.map(\.channel))
+            guard !pane.settings.off && pane.settings.livesEnabled, i < getScreenCount() else { continue }
             assignPlayers(rt, site: "twitch", targets: twTargets)
             assignPlayers(rt, site: "kick", targets: kkTargets)
         }
-        onStateChanged()
     }
 
     private func runWatchdogCycle() async {
         guard !busyWatchdog else { return }
         busyWatchdog = true
         defer { busyWatchdog = false }
-        await syncAccounts()
-
         let panes = getAccounts()
         let activeCount = max(1, min(panes.count, getScreenCount()))
         for pane in panes.prefix(activeCount) where !pane.settings.off && pane.settings.livesEnabled {
@@ -650,27 +772,21 @@ final class LivesManager: NSObject, NSWindowDelegate, WKNavigationDelegate {
                     continue
                 }
                 let generation = slot.generation
-                let flag = claimTwitchChest ? "true" : "false"
-                let js = """
-                window.__ipClaimChest = \(flag);
-                const v = document.querySelector('video');
-                if (v) { v.muted = true; v.volume = 0; if (v.paused && v.readyState >= 2) v.play().catch(()=>{}); }
-                return { t: v ? Number(v.currentTime) : -1, ready: !!v && !v.paused && !v.ended && v.readyState >= 2,
-                         claims: Number(window.__ipChestClaims || 0) };
-                """
-                let res = (try? await wv.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)) as? [String: Any]
+                let res = (try? await wv.callAsyncJavaScript(Self.playbackProbeJs,
+                    arguments: ["claim": claimTwitchChest], in: nil, contentWorld: .page)) as? [String: Any]
                 guard generation == slot.generation, !wv.isLoading else { continue }
                 let time = (res?["t"] as? Double) ?? -1
-                let ready = res?["ready"] as? Bool == true
+                let ready = res?["ready"] as? Bool == true && time.isFinite && time >= 0
                 slot.checked = slot.lastVideoTime >= 0 || !ready
-                slot.playing = ready && slot.lastVideoTime >= 0 && time > slot.lastVideoTime
+                slot.playing = ready && slot.lastVideoTime >= 0 && time != slot.lastVideoTime
                 slot.lastVideoTime = ready ? time : -1
-                slot.stalls = slot.playing ? 0 : slot.stalls + 1
+                let now = ProcessInfo.processInfo.systemUptime
+                slot.stalledSince = slot.playing ? nil : (slot.stalledSince ?? now)
                 if slot.site == "twitch", let clicks = res?["claims"] as? Int, clicks > slot.lastChestClicks {
                     slot.lastChestClicks = clicks
                     appendLog("\(pane.settings.name) [Twitch/\(slot.channel)]: tentativa de coletar baú")
                 }
-                if slot.stalls >= 4 {
+                if let stalledSince = slot.stalledSince, now - stalledSince >= 80 {
                     slot.resetPlayback()
                     wv.reload()
                 }

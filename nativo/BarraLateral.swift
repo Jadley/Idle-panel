@@ -1,7 +1,7 @@
 import AppKit
 import WebKit
 
-struct SessionSettings: Codable {
+struct SessionSettings: Codable, Equatable {
     var profileSlot: Int = 1
     var name: String
     var alerts: Bool = true
@@ -120,7 +120,10 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
     private let extensions: PanelExtensions?
     private let defaults: UserDefaults
     private var ready = false
+    private var sidebarRefresh: Task<Void, Never>?
+    private var pendingSidebarTab: String?
     private var wishlistData: Any?
+    private var wishlistLoading = false
     private var wishlistFetchedAt = Date.distantPast
     var lives: LivesManager?
     var updater: AutoUpdater?
@@ -160,9 +163,10 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
         underPageBackgroundColor = Identity.rail
         extensions?.changed = { [weak self] in self?.refresh() }
         for pane in accounts {
-            pane.onTelemetryChanged = { [weak self] in
-                guard let self else { return }
-                self.persistAllSettings()
+            pane.onTelemetryChanged = { [weak self] in self?.refresh() }
+            pane.onSettingsChanged = { [weak self, weak pane] in
+                guard let self, let pane, let index = self.accounts.firstIndex(where: { $0 === pane }) else { return }
+                self.persistSettings(pane.settings, at: index)
                 self.refresh()
             }
         }
@@ -193,13 +197,16 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
     }
 
     private func ensureWishlist(force: Bool = false) {
+        guard !wishlistLoading else { return }
         if !force, wishlistData != nil, Date().timeIntervalSince(wishlistFetchedAt) < 300 { return }
+        wishlistLoading = true
         wishlistFetchedAt = Date()
         let urls = [
             "https://pokeidleguide.io/api/wishlist",
             "https://pokeidle-gg.pages.dev/api/wishlist"
         ].compactMap(URL.init(string:))
         Task {
+            defer { wishlistLoading = false }
             for u in urls {
                 if let (data, _) = try? await URLSession.shared.data(from: u),
                    let obj = try? JSONSerialization.jsonObject(with: data) {
@@ -212,7 +219,22 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
     }
 
     func refresh(switchTab: String? = nil) {
-        guard ready else { return }
+        if let switchTab { pendingSidebarTab = switchTab }
+        guard canRefresh, sidebarRefresh == nil else { return }
+        sidebarRefresh = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            guard let self else { return }
+            self.sidebarRefresh = nil
+            self.publishSidebar()
+        }
+    }
+
+    private var canRefresh: Bool {
+        ready && !isHidden && window?.isVisible == true && window?.isMiniaturized == false
+    }
+
+    private func publishSidebar() {
+        guard canRefresh else { return }
         let addons: [[String: Any]] = (extensions?.items ?? []).map { item in
             let error = extensions?.failures[item.id]
             return ["id": item.id.uuidString, "name": item.name, "enabled": item.enabled,
@@ -254,7 +276,10 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
             "note": note,
             "errors": false
         ]
-        if let switchTab { state["switchTab"] = switchTab }
+        if let pendingSidebarTab {
+            state["switchTab"] = pendingSidebarTab
+            self.pendingSidebarTab = nil
+        }
         if let updater { state["update"] = updater.toSidebarState() }
         if let lives { state["lives"] = lives.toSidebarState(activeCount: activeCount) }
         if let wishlistData { state["wishlist"] = wishlistData }
@@ -465,16 +490,19 @@ final class Sidebar: WKWebView, WKNavigationDelegate {
 
     func persistAllSettings() {
         for (i, pane) in accounts.enumerated() {
-            defaults.set(try? JSONEncoder().encode(pane.settings), forKey: "sessao.\(i)")
+            persistSettings(pane.settings, at: i)
         }
+    }
+
+    private func persistSettings(_ settings: SessionSettings, at index: Int) {
+        guard let data = try? JSONEncoder().encode(settings) else { return }
+        defaults.set(data, forKey: "sessao.\(index)")
     }
 
     func save(_ config: SessionSettings, for index: Int) {
         var updated = config
         updated.profileSlot = accounts[index].settings.profileSlot
         accounts[index].settings = updated
-        defaults.set(try? JSONEncoder().encode(updated), forKey: "sessao.\(index)")
-        refresh()
     }
 
     private func extensionMenu(_ item: InstalledExtension, y: CGFloat) {

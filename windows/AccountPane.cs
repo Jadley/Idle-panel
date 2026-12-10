@@ -144,6 +144,7 @@ internal sealed class AccountPane : UserControl
     private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
     private WebView2 view;
     private CoreWebView2Environment environment;
+    internal CoreWebView2Environment BrowserEnvironment => IsDisposed || browserExited ? null : environment;
     private DateTime? connectedSince;
     private double appliedZoom = 1.0;
     private bool started, activeInGrid = true, initializing, reading, navigating, failed, browserExited, challenge, accessPage;
@@ -714,28 +715,38 @@ internal sealed class AccountPane : UserControl
 
       // Processa dados do Mercado
       if (mk.items) {
-        const catMk = w?.mercado?.catalogo || [];
-        const nameMap = {};
-        const catMap = {};
-        for (const ci of catMk) { nameMap[ci.id] = ci.nome || ci.name; catMap[ci.id] = ci.categoria || ''; }
-        for (const ni of (w?.itensNossos || mk.ours || [])) { if (!nameMap[ni.id]) nameMap[ni.id] = ni.nome || ni.name; }
-        const allItems = [];
-        for (const [idStr, info] of Object.entries(mk.items)) {
-          const id = Number(idStr);
-          if (!info || !info.anuncios) continue;
-          const minG = Number(info.minGold) || 0;
-          const medG = Number(mk.medias?.[id]?.gold?.media) || 0;
-          const vend7d = Number(mk.medias?.[id]?.gold?.unidades) || 0;
-          const disc = (minG > 0 && medG > minG) ? Math.round(((medG - minG) / medG) * 100) : 0;
-          allItems.push({
-            id, name: nameMap[id] || ('Item #' + id), category: catMap[id] || '',
-            minGold: minG, avgGold: Math.round(medG),
-            anuncios: Number(info.anuncios) || 0, unidades: Number(info.unidades) || 0,
-            vendidos7d: vend7d, discountPct: disc
-          });
+        const catalog = w?.mercado?.catalogo;
+        const ownItems = w?.itensNossos || mk.ours;
+        let ranking = mk.marketRanking;
+        if (ranking?.items !== mk.items || ranking.medias !== mk.medias ||
+            ranking.catalog !== catalog || ranking.ownItems !== ownItems) {
+          const nameMap = {};
+          const catMap = {};
+          for (const ci of (catalog || [])) { nameMap[ci.id] = ci.nome || ci.name; catMap[ci.id] = ci.categoria || ''; }
+          for (const ni of (ownItems || [])) { if (!nameMap[ni.id]) nameMap[ni.id] = ni.nome || ni.name; }
+          const allItems = [];
+          for (const [idStr, info] of Object.entries(mk.items)) {
+            const id = Number(idStr);
+            if (!info || !info.anuncios) continue;
+            const minG = Number(info.minGold) || 0;
+            const medG = Number(mk.medias?.[id]?.gold?.media) || 0;
+            const vend7d = Number(mk.medias?.[id]?.gold?.unidades) || 0;
+            const disc = (minG > 0 && medG > minG) ? Math.round(((medG - minG) / medG) * 100) : 0;
+            allItems.push({
+              id, name: nameMap[id] || ('Item #' + id), category: catMap[id] || '',
+              minGold: minG, avgGold: Math.round(medG),
+              anuncios: Number(info.anuncios) || 0, unidades: Number(info.unidades) || 0,
+              vendidos7d: vend7d, discountPct: disc
+            });
+          }
+          ranking = mk.marketRanking = {
+            items: mk.items, medias: mk.medias, catalog, ownItems,
+            hotItems: [...allItems].sort((a, b) => (b.vendidos7d - a.vendidos7d) || (b.anuncios - a.anuncios)).slice(0, 8),
+            dealItems: allItems.filter(x => x.discountPct >= 8 && x.minGold > 0).sort((a, b) => b.discountPct - a.discountPct).slice(0, 6)
+          };
         }
-        out.hotItems = [...allItems].sort((a, b) => (b.vendidos7d - a.vendidos7d) || (b.anuncios - a.anuncios)).slice(0, 8);
-        out.dealItems = [...allItems].filter(x => x.discountPct >= 8 && x.minGold > 0).sort((a, b) => b.discountPct - a.discountPct).slice(0, 6);
+        out.hotItems = ranking.hotItems;
+        out.dealItems = ranking.dealItems;
       }
 
       if (Array.isArray(mk.shinys) && mk.shinys.length) {
@@ -761,13 +772,19 @@ internal sealed class AccountPane : UserControl
         if (window.__ipSimKey !== cacheKey) {
           window.__ipSimKey = cacheKey;
           try {
+            const hunts = Array.isArray(w.hunts) ? w.hunts : [];
+            const atual = hSlug ? hunts.filter(h => h.slug === hSlug || h.nome === hSlug) : [];
             const ctx = {
               mod: cat.mod, especies: cat.especies,
-              hunts: w.hunts || [], consts: w.consts || {}, eu,
+              hunts: atual.length ? atual : hunts, consts: w.consts || {}, eu,
               ritmo: pih.RITMO_DO_JOGO || null,
               mapaVisto: pih.geo?.mapaDaHunt
             };
-            window.__ipSim = pih.engine.analisar(pk, ctx, { soLiberadas: false });
+            const options = { soLiberadas: false };
+            const sim = pih.engine.analisar(pk, ctx, options);
+            window.__ipSim = atual.length && !sim?.linhas?.length
+              ? pih.engine.analisar(pk, { ...ctx, hunts }, options)
+              : sim;
           } catch {}
         }
         const sim = window.__ipSim;

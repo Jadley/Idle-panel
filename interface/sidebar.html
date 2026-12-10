@@ -276,6 +276,7 @@ const nf = new Intl.NumberFormat("pt-BR");
 const nfc = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const ZOOM_LEVELS = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
+const ZOOM_ENTRIES = ZOOM_LEVELS.map(z => [String(z), `${Math.round(z * 100)}%`]);
 
 let theme = "system", currentTab = "market", selectedSide = 0, lastState = null;
 let autoDirty = false, livesDirty = false;
@@ -361,15 +362,11 @@ function setActiveTab(tabId) {
 
 document.querySelectorAll(".tab").forEach(btn => {
   btn.addEventListener("click", () => {
+    pendingTab = "";
     setActiveTab(btn.dataset.tab);
     if (lastState) {
-      lastState.switchTab = undefined;
       renderTopBars(lastState);
-      renderMarket(lastState);
-      renderBag(lastState, true);
-      renderLives(lastState, true);
-      renderCombat(lastState);
-      renderConfig(lastState);
+      renderActivePane(lastState, true);
     }
   });
 });
@@ -387,7 +384,23 @@ function pickMarketTelemetry(accounts) {
   return accounts[0]?.telemetry || {};
 }
 
+let topBarsSignature = "";
 function renderTopBars(state) {
+  const sc = state.screenCount || state.accounts.length || 2;
+  const focusNames = state.layoutMode === "focus" ? state.accounts.map(a => a.name) : [];
+  const redCount = Number(state.lives?.totalRedeemable) || 0;
+  const up = state.update || {};
+  const signature = JSON.stringify([
+    state.memoryMb, state.ramText, sc, state.layoutMode, state.stackedTwo, state.focusedIndex,
+    focusNames, state.ultra, state.reduceMotion, state.echo, state.zoom, redCount,
+    up.available, up.checking, up.downloading, up.status, up.latest, up.currentVersion
+  ]);
+  if (signature === topBarsSignature) {
+    syncZoom(state.zoom);
+    return;
+  }
+  topBarsSignature = signature;
+
   const ramPill = document.getElementById("ram-pill");
   if (state.memoryMb > 0) {
     ramPill.hidden = false;
@@ -398,7 +411,6 @@ function renderTopBars(state) {
   }
 
   // Barra 1: Quantidade de telas + Layout
-  const sc = state.screenCount || state.accounts.length || 2;
   const screenBar = document.getElementById("screen-bar");
   const btns = [1, 2, 3, 4].map(n => {
     const b = el("button", "pill" + (n === sc ? " active" : ""), n + (n === 1 ? " tela" : " telas"));
@@ -460,14 +472,7 @@ function renderTopBars(state) {
   document.getElementById("qb-motion").className = "pill" + (state.reduceMotion ? " on-green" : "");
   document.getElementById("qb-echo").className = "pill" + (state.echo ? " active" : "");
 
-  const curZ = Number(state.zoom) || 1.0;
-  const matchedZ = ZOOM_LEVELS.find(z => Math.abs(z - curZ) < 0.005) ?? 1.0;
-  syncSelect(
-    document.getElementById("qb-zoom"),
-    ZOOM_LEVELS.map(z => [String(z), `${Math.round(z * 100)}%`]),
-    String(matchedZ),
-    true
-  );
+  syncZoom(state.zoom);
 
   // Barra 3: Se estiver no modo Foco (uma conta ampliada), abas rápidas para trocar de conta
   const focusBar = document.getElementById("focus-bar");
@@ -489,7 +494,6 @@ function renderTopBars(state) {
   }
 
   // Botão de Update no topo da barra lateral
-  const up = state.update || {};
   const upTop = document.getElementById("btn-update-top");
   if (upTop) {
     upTop.className = "mini-btn" + (up.available ? " ok" : "");
@@ -502,19 +506,34 @@ function renderTopBars(state) {
 
   // Ponto verde na aba Lives se houver bônus pronto para resgate
   const tabLives = document.getElementById("tab-lives");
-  const redCount = Number(state.lives?.totalRedeemable) || 0;
   tabLives.innerHTML = redCount > 0 ? `Lives<span class="tab-dot" title="${redCount} canais prontos para resgate"></span>` : "Lives";
 }
 
+function syncZoom(zoom) {
+  const current = Number(zoom) || 1.0;
+  const match = ZOOM_LEVELS.find(level => Math.abs(level - current) < 0.005) ?? 1.0;
+  syncSelect(document.getElementById("qb-zoom"), ZOOM_ENTRIES, String(match), true);
+}
+
+let marketSignature = "";
 function renderMarket(state) {
+  const wl = state.wishlist;
+  const abertos = Array.isArray(wl?.abertos) ? wl.abertos.slice(0, 6) : [];
+  const pct = Number(wl?.limites?.recompensaPct) || 50;
+  const mt = pickMarketTelemetry(state.accounts);
+  const deals = mt.dealItems || [];
+  const hot = mt.hotItems || [];
+  const shinies = mt.shinyMarket || [];
+  const sales = mt.recentSales || [];
+  const signature = JSON.stringify([abertos, pct, deals, hot, shinies, sales]);
+  if (signature === marketSignature) return;
+  marketSignature = signature;
+
   const wBox = document.getElementById("wishlist-box");
   wBox.innerHTML = "";
-  const wl = state.wishlist;
-  const abertos = Array.isArray(wl?.abertos) ? wl.abertos : [];
-  const pct = Number(wl?.limites?.recompensaPct) || 50;
   if (abertos.length) {
     const list = el("div", "mkt-list");
-    abertos.slice(0, 6).forEach((p, idx) => {
+    abertos.forEach((p, idx) => {
       const row = el("div", "mkt-row");
       const left = el("div");
       left.append(
@@ -532,11 +551,8 @@ function renderMarket(state) {
     wBox.append(el("p", "tip-text", "Carregando encomendas da Shiny WishList…"));
   }
 
-  const mt = pickMarketTelemetry(state.accounts);
-
   const dBox = document.getElementById("deals-box");
   dBox.innerHTML = "";
-  const deals = mt.dealItems || [];
   if (deals.length) {
     const list = el("div", "mkt-list");
     deals.forEach(item => {
@@ -558,7 +574,6 @@ function renderMarket(state) {
 
   const hBox = document.getElementById("hot-box");
   hBox.innerHTML = "";
-  const hot = mt.hotItems || [];
   if (hot.length) {
     const list = el("div", "mkt-list");
     hot.forEach(item => {
@@ -583,7 +598,6 @@ function renderMarket(state) {
 
   const sBox = document.getElementById("shinies-box");
   sBox.innerHTML = "";
-  const shinies = mt.shinyMarket || [];
   if (shinies.length) {
     const list = el("div", "mkt-list");
     shinies.forEach(s => {
@@ -605,7 +619,6 @@ function renderMarket(state) {
 
   const gBox = document.getElementById("sales-box");
   gBox.innerHTML = "";
-  const sales = mt.recentSales || [];
   if (sales.length) {
     const list = el("div", "mkt-list");
     sales.forEach(v => {
@@ -1304,10 +1317,10 @@ function anySelectOpen() {
 }
 
 let deferredRender = false;
+let pendingTab = "";
 function flushDeferredRender() {
   if (!deferredRender || anySelectOpen()) return;
-  deferredRender = false;
-  if (lastState) render(lastState);
+  if (lastState) renderLatestState(lastState);
 }
 document.addEventListener("change", () => setTimeout(flushDeferredRender, 0), true);
 document.addEventListener("focusout", () => setTimeout(flushDeferredRender, 0), true);
@@ -1317,19 +1330,35 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") setTimeout((
 }, 0); }, true);
 setInterval(flushDeferredRender, 1000);
 
+function renderActivePane(state, forceSync = false) {
+  switch (currentTab) {
+    case "market": renderMarket(state); break;
+    case "bag": renderBag(state, forceSync); break;
+    case "lives": renderLives(state, forceSync); break;
+    case "combat": renderCombat(state); break;
+    case "config": renderConfig(state); break;
+  }
+}
+
 function render(state) {
   lastState = state;
+  if (state.switchTab) pendingTab = state.switchTab;
+  renderLatestState(state);
+}
+
+function renderLatestState(state) {
   if (anySelectOpen()) { deferredRender = true; return; }
-  theme = state.theme;
-  appearance();
-  if (state.switchTab) setActiveTab(state.switchTab);
+  deferredRender = false;
+  if (theme !== state.theme) {
+    theme = state.theme;
+    appearance();
+  }
+  const nextTab = pendingTab;
+  pendingTab = "";
+  if (nextTab) setActiveTab(nextTab);
 
   renderTopBars(state);
-  renderMarket(state);
-  renderBag(state);
-  renderLives(state);
-  renderCombat(state);
-  renderConfig(state);
+  renderActivePane(state, Boolean(nextTab));
 }
 
 window.chrome?.webview?.addEventListener("message", e => render(e.data));

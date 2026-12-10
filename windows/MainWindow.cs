@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
-using System.Management;
 using System.Media;
 using System.Net;
 using System.Text;
@@ -47,6 +46,8 @@ internal sealed class MainWindow : Form
 
     private readonly Timer echoTimer = new Timer { Interval = 260 };
     private readonly Timer memoryTimer = new Timer { Interval = 5000 };
+    private readonly Timer sidebarRefreshTimer = new Timer { Interval = 100 };
+    private bool samplingMemory;
     private WebView2 sidebarView;
     private bool sidebarReady;
     private object wishlistData;
@@ -63,6 +64,7 @@ internal sealed class MainWindow : Form
     private bool echoBusy;
     private long memoryMb;
     private string requestedSidebarTab = "";
+    private bool wishlistLoading;
     private bool editing;
     private bool ready;
 
@@ -134,7 +136,6 @@ internal sealed class MainWindow : Form
             }
             requestedSidebarTab = "lives";
             RefreshSidebar();
-            requestedSidebarTab = "";
         };
         toolbar.Items.Add(ultraButton);
         toolbar.Items.Add(motionButton);
@@ -161,13 +162,22 @@ internal sealed class MainWindow : Form
         };
         Resize += (_, __) =>
         {
-            if (WindowState != FormWindowState.Minimized) lastActiveWindowState = WindowState;
+            if (WindowState != FormWindowState.Minimized)
+            {
+                lastActiveWindowState = WindowState;
+                RefreshSidebar();
+            }
         };
+        sidebar.VisibleChanged += (_, __) => RefreshSidebar();
 
         echoTimer.Tick += async (_, __) => await PumpEchoClicksAsync();
-        memoryTimer.Tick += (_, __) => UpdateMemoryUsage();
+        sidebarRefreshTimer.Tick += (_, __) =>
+        {
+            sidebarRefreshTimer.Stop();
+            PublishSidebar();
+        };
+        memoryTimer.Tick += async (_, __) => await UpdateMemoryUsageAsync();
         memoryTimer.Start();
-        UpdateMemoryUsage();
 
         Shown += async (_, __) =>
         {
@@ -178,6 +188,7 @@ internal sealed class MainWindow : Form
             lives.Start();
             if (!IsDisposed) { ready = true; OnUpdaterStateChanged(); }
             await sidebarLoading;
+            _ = UpdateMemoryUsageAsync();
             _ = Task.Run(async () =>
             {
                 await Task.Delay(5000);
@@ -218,27 +229,53 @@ internal sealed class MainWindow : Form
         }
     }
 
-    private void UpdateMemoryUsage()
+    private async Task UpdateMemoryUsageAsync()
     {
-        Task.Run(() =>
+        if (samplingMemory || IsDisposed || !Visible || WindowState == FormWindowState.Minimized) return;
+        samplingMemory = true;
+        try
         {
-            try
+            var environments = accounts.Select(pane => pane.BrowserEnvironment)
+                .Concat(lives.BrowserEnvironments)
+                .Append(sidebarView?.CoreWebView2?.Environment)
+                .Where(env => env != null)
+                .GroupBy(env => env.UserDataFolder, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First());
+            var processIds = new HashSet<int>();
+            foreach (var environment in environments)
             {
-                int myPid = Process.GetCurrentProcess().Id;
-                long bytes = Process.GetCurrentProcess().WorkingSet64;
-                foreach (var p in Process.GetProcessesByName("msedgewebview2"))
+                try
                 {
-                    try { bytes += p.WorkingSet64; }
-                    catch { }
-                    finally { p.Dispose(); }
+                    foreach (var process in environment.GetProcessInfos()) processIds.Add(process.ProcessId);
                 }
-                long mb = Math.Max(1, bytes / (1024 * 1024));
-                memoryMb = mb;
-                if (!IsDisposed && IsHandleCreated)
-                    BeginInvoke(new Action(() => { if (!IsDisposed) ramLabel.Text = $"RAM {mb} MB"; }));
+                catch (InvalidOperationException) { }
+                catch (System.Runtime.InteropServices.COMException) { }
             }
-            catch { }
-        });
+            long mb = await Task.Run(() =>
+            {
+                using var host = Process.GetCurrentProcess();
+                long bytes = host.WorkingSet64;
+                foreach (int id in processIds)
+                {
+                    try
+                    {
+                        using var process = Process.GetProcessById(id);
+                        bytes += process.WorkingSet64;
+                    }
+                    catch (ArgumentException) { }
+                    catch (InvalidOperationException) { }
+                    catch (System.ComponentModel.Win32Exception) { }
+                }
+                return Math.Max(1, bytes / (1024 * 1024));
+            });
+            if (IsDisposed || mb == memoryMb) return;
+            memoryMb = mb;
+            ramLabel.Text = $"RAM {mb} MB";
+            RefreshSidebar();
+        }
+        catch (InvalidOperationException) { }
+        catch (System.Runtime.InteropServices.COMException) { }
+        finally { samplingMemory = false; }
     }
 
     internal async Task SetScreenCountAsync(int count)
@@ -726,7 +763,8 @@ internal sealed class MainWindow : Form
 
     private async Task EnsureWishlistAsync(bool force = false)
     {
-        if (!force && wishlistData != null && (DateTime.UtcNow - wishlistFetchedAt).TotalMinutes < 5) return;
+        if (wishlistLoading || (!force && wishlistData != null && (DateTime.UtcNow - wishlistFetchedAt).TotalMinutes < 5)) return;
+        wishlistLoading = true;
         wishlistFetchedAt = DateTime.UtcNow;
         try
         {
@@ -739,6 +777,7 @@ internal sealed class MainWindow : Form
             if (!IsDisposed) RefreshSidebar();
         }
         catch { }
+        finally { wishlistLoading = false; }
     }
 
     private void HandleSidebarAction(SidebarAction m)
@@ -921,8 +960,17 @@ internal sealed class MainWindow : Form
 
     private void RefreshSidebar()
     {
+        if (CanRefreshSidebar() && !sidebarRefreshTimer.Enabled) sidebarRefreshTimer.Start();
+    }
+
+    private bool CanRefreshSidebar() =>
+        sidebarReady && !IsDisposed && Visible && WindowState != FormWindowState.Minimized &&
+        sidebar.Visible && sidebarView != null && !sidebarView.IsDisposed;
+
+    private void PublishSidebar()
+    {
+        if (!CanRefreshSidebar()) return;
         var view = sidebarView;
-        if (!sidebarReady || IsDisposed || view == null || view.IsDisposed) return;
         int activeCount = Math.Max(1, Math.Min(Preferences.MaxAccounts, store.Data.ScreenCount));
         var state = new
         {
@@ -967,7 +1015,11 @@ internal sealed class MainWindow : Form
             note = "",
             errors = ready && !editing && ExtensionErrors().Length > 0
         };
-        try { view.CoreWebView2.PostWebMessageAsJson(json.Serialize(state)); }
+        try
+        {
+            view.CoreWebView2.PostWebMessageAsJson(json.Serialize(state));
+            requestedSidebarTab = "";
+        }
         catch (InvalidOperationException) { ShowSidebarRetry(view); }
         catch (System.Runtime.InteropServices.COMException) { ShowSidebarRetry(view); }
     }
@@ -1078,6 +1130,8 @@ internal sealed class MainWindow : Form
         WindowState = lastActiveWindowState == FormWindowState.Minimized ? FormWindowState.Maximized : lastActiveWindowState;
         Activate();
         BringToFront();
+        RefreshSidebar();
+        _ = UpdateMemoryUsageAsync();
     }
 
     internal void ForceExit()
@@ -1106,6 +1160,7 @@ internal sealed class MainWindow : Form
         {
             echoTimer.Dispose();
             memoryTimer.Dispose();
+            sidebarRefreshTimer.Dispose();
             updater.Dispose();
             lives.Dispose();
             trayMenu.Dispose();
