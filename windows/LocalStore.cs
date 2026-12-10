@@ -55,6 +55,7 @@ public sealed class Addon
     public bool Removing { get; set; }
     public string[] ProfileIds { get; set; } = new string[4];
     public bool[] RemovedFrom { get; set; } = new bool[4];
+    public int AutoHuntPatchedProfiles { get; set; }
 }
 
 public sealed class Preferences

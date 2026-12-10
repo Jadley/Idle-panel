@@ -99,7 +99,7 @@ final class ExtensionLibrary: PanelExtensions {
 
     private static let bundledPackages: [(file: String, sha256: String, enableByDefault: Bool)] = [
         ("Hunt-for-PokeIdle-1.0.20.zip", "8425c5d25d0f2a31acb958be1719b8db53514fc9c69fb2a5ec81bd9a3ccf2150", false),
-        ("Auto-Hunt-for-PokeIdle-1.1.1.zip", "4c9e1d9601842ee20efcf7fa3bdaae0083eb425ca001bffe84c0eacb5362c98c", true)
+        ("Auto-Hunt-for-PokeIdle-1.1.1.zip", CompatibilidadeAutoHunt.sha256Zip, true)
     ]
 
     private static func isHuntFamily(_ name: String) -> Bool {
@@ -146,7 +146,7 @@ final class ExtensionLibrary: PanelExtensions {
             let dest = root.appendingPathComponent(id.uuidString + ".zip")
             do {
                 try data.write(to: dest, options: .atomic)
-                let ext = try await WKWebExtension(resourceBaseURL: dest)
+                let ext = try await carregarPacote(dest)
                 guard let name = ext.displayName, !updated.contains(where: { $0.name == name }) else {
                     try? fm.removeItem(at: dest)
                     UserDefaults.standard.set(true, forKey: key)
@@ -169,9 +169,14 @@ final class ExtensionLibrary: PanelExtensions {
         }
     }
 
+    private func carregarPacote(_ url: URL) async throws -> WKWebExtension {
+        try CompatibilidadeAutoHunt.preparar(url)
+        return try await WKWebExtension(resourceBaseURL: url)
+    }
+
     private func activate(_ item: InstalledExtension, package: WKWebExtension? = nil) async throws {
         let ext: WKWebExtension
-        if let package { ext = package } else { ext = try await WKWebExtension(resourceBaseURL: resource(item)) }
+        if let package { ext = package } else { ext = try await carregarPacote(resource(item)) }
         var loaded: [WKWebExtensionContext] = []
         do {
             for side in sides {
@@ -297,7 +302,7 @@ final class ExtensionLibrary: PanelExtensions {
         let dest = root.appendingPathComponent(id.uuidString + (dir ? "" : ".zip"))
         do {
             try fm.copyItem(at: url, to: dest)
-            let ext = try await WKWebExtension(resourceBaseURL: dest)
+            let ext = try await carregarPacote(dest)
             guard ext.supportsManifestVersion(ext.manifestVersion), let name = ext.displayName else {
                 throw ExtensionFailure("O WebKit não reconheceu o manifesto dessa extensão.")
             }

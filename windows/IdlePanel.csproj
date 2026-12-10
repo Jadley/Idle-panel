@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>IdlePanel</AssemblyName>
     <Product>IdlePanel</Product>
-    <Version>0.8.1</Version>
+    <Version>0.8.2</Version>
     <ApplicationIcon>Painel.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DebugType>none</DebugType>

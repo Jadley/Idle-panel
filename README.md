@@ -17,12 +17,12 @@
 
 ## Baixar
 
-| Plataforma | Requisitos | Estável 0.8.0 | Beta 0.8.1 |
+| Plataforma | Requisitos | Estável 0.8.0 | Beta 0.8.2 |
 | :--- | :--- | :--- | :--- |
 | **macOS** | Apple Silicon (M1 ou posterior), macOS 14+ | [Baixar DMG estável][mac-estavel] | [Baixar DMG beta][mac-beta] |
 | **Windows** | Windows 10 ou 11 x64, .NET Framework 4.8 e WebView2 | [Baixar EXE estável][windows-estavel] | [Baixar EXE beta][windows-beta] |
 
-As páginas das versões trazem as notas e o arquivo `SHA256SUMS.txt`. [Estável 0.8.0][release-estavel] · [Beta 0.8.1][release-beta]
+As páginas das versões trazem as notas e o arquivo `SHA256SUMS.txt`. [Estável 0.8.0][release-estavel] · [Beta 0.8.2][release-beta]
 
 <details>
 <summary><strong>Instalar no Mac</strong></summary>
@@ -66,6 +66,8 @@ As capturas mostram o IdlePanel em execução com sessões e dados simulados.
 | **Segundo plano** | Feche a janela para recolher o painel. Use a bandeja do Windows ou a barra de menus do Mac para voltar ao app ou escolher **Sair**. |
 
 Para importar uma extensão, abra **Contas → Extensões → Adicionar extensão** e escolha um ZIP ou uma pasta com `manifest.json` de uma fonte confiável. O macOS requer a versão 15.4 ou posterior para essa função. [Extensões e avisos de terceiros](THIRD_PARTY_NOTICES.md)
+
+Na beta 0.8.2, a compatibilidade do Auto Hunt 1.1.1 é aplicada à cópia local da extensão. Se ela já estiver instalada, basta abrir a versão atualizada. Em uma instalação nova, importe o ZIP original do autor.
 
 ## Desenvolvimento
 
@@ -124,6 +126,6 @@ O código próprio é licenciado sob [MIT](LICENSE). Consulte os [avisos de terc
 [mac-estavel]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.0/IdlePanel-macOS-Apple-Silicon.dmg
 [windows-estavel]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.0/IdlePanel-Windows-x64-Setup.exe
 [release-estavel]: https://github.com/Jadley/Idle-panel/releases/tag/v0.8.0
-[mac-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.1/IdlePanel-macOS-Apple-Silicon.dmg
-[windows-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.1/IdlePanel-Windows-x64-Setup.exe
-[release-beta]: https://github.com/Jadley/Idle-panel/releases/tag/v0.8.1
+[mac-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.2/IdlePanel-macOS-Apple-Silicon.dmg
+[windows-beta]: https://github.com/Jadley/Idle-panel/releases/download/v0.8.2/IdlePanel-Windows-x64-Setup.exe
+[release-beta]: https://github.com/Jadley/Idle-panel/releases/tag/v0.8.2
